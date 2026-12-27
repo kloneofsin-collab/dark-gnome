@@ -13,6 +13,7 @@ const n = j.split('dark-gnome-art.jpg').length - 1;
 const art = b64(path.join(d, 'dark-gnome-art.jpg'), 'image/jpeg');
 j = j.replace(/(["'`])\.\/dark-gnome-art\.jpg\1/, () => JSON.stringify(art)).replace(/(["'`])\.\/\1\s*\+\s*(["'`])dark-gnome-art\.jpg\2/, () => JSON.stringify(art));
 if (n !== 1 || j.includes('dark-gnome-art.jpg')) throw new Error('art reference not inlined');
+h = h.replace(/<link rel="manifest"[^>]*>\n?/, '').split('./dark-gnome-art.jpg').join(art);
 h = h.replace(/<script type="module"[^>]*><\/script>/, '').replace(/<link rel="stylesheet"[^>]*>/, () => '<style>' + c + '</style>').replace('</body>', () => '<script type="module">' + j + '<\/script>\n</body>');
 const o = path.join(__dirname, '..', 'release');
 fs.mkdirSync(o, { recursive: true });

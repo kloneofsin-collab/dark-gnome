@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { CREATURES } from './creatures';
 import { blob, C, glow, hem, line, mix, mk, oval, P, poly, rgba, rng, TAU, vgrad } from './util';
 
 export interface Pose {
@@ -22,7 +23,7 @@ interface Folk {
   robe2: string;
   trim: string;
   cloak?: string;
-  hat: 'crook' | 'cone' | 'cap' | 'helm' | 'hood' | 'grand';
+  hat: 'crook' | 'cone' | 'cap' | 'helm' | 'hood' | 'grand' | 'king';
   hatC: string;
   skin: string;
   beard: string;
@@ -33,6 +34,8 @@ interface Folk {
   shield?: boolean;
   armor?: string;
   moss?: boolean;
+  wings?: string;
+  ermine?: boolean;
 }
 
 const RES = 2;
@@ -164,6 +167,22 @@ function hatShape(x: C, o: Folk, bx: number, by: number, sway: number): void {
   } else if (o.hat === 'hood') {
     blob(x, [[bx - 19, by + 20], [bx - 21, by], [bx - 14, by - 17], [bx - 8 + sway, by - 27], [bx + 2, by - 18], [bx + 14, by - 9], [bx + 14, by - 2], [bx + 2, by - 5], [bx - 7, by + 6], [bx - 9, by + 20]], vgrad(x, by - 26, by + 18, lt, dk));
     line(x, [[bx + 13, by - 4], [bx + 1, by - 6], [bx - 8, by + 5], [bx - 9, by + 17]], o.trim, 1.8);
+  } else if (o.hat === 'king') {
+    // towering royal gnome hat rising out of a golden oak-leaf crown
+    const g = x.createLinearGradient(bx - 18, 0, bx + 18, 0);
+    g.addColorStop(0, lt);
+    g.addColorStop(0.5, c);
+    g.addColorStop(1, dk);
+    blob(x, [[bx - 17, by + 2], [bx - 14, by - 16], [bx - 9 + sway * 0.5, by - 38], [bx - 14 + sway, by - 55], [bx - 4 + sway, by - 59], [bx + 6 + sway * 0.4, by - 38], [bx + 14, by - 14], [bx + 18, by + 2]], g);
+    for (let i = 0; i < 4; i++) line(x, [[bx - 12 + i * 2, by - 17 - i * 8], [bx + 12 - i * 2.4, by - 19 - i * 8]], '#e2b850', 1.8);
+    oval(x, bx - 10 + sway, by - 58, 4.6, 5.4, '#e8b04a');
+    poly(x, [[bx - 15 + sway, by - 60], [bx - 5 + sway, by - 60], [bx - 10 + sway, by - 68]], '#7a5a2a');
+    for (const [dx, h] of [[-17, 15], [-9, 21], [1, 25], [11, 21], [18, 14]]) {
+      poly(x, [[bx + dx - 5, by], [bx + dx, by - h], [bx + dx + 5, by]], '#f0c85a');
+      poly(x, [[bx + dx - 5, by], [bx + dx, by - h], [bx + dx - 1, by]], '#fff0b0');
+    }
+    poly(x, [[bx - 21, by - 5], [bx + 22, by - 6], [bx + 23, by + 4], [bx - 22, by + 5]], vgrad(x, by - 6, by + 5, '#ffe28a', '#a8742a'));
+    for (const [dx, q] of [[-12, '#3fbf6a'], [2, '#e03a50'], [15, '#4a8cff']] as [number, string][]) oval(x, bx + dx, by - 0.6, 2.6, 2.8, q);
   } else if (o.hat === 'helm' || o.hat === 'grand') {
     const grand = o.hat === 'grand';
     blob(x, [[bx - 17, by + 7], [bx - 17, by - 7], [bx - 8, by - 18], [bx + 5, by - 19], [bx + 16, by - 8], [bx + 18, by + 3], [bx + 6, by - 1], [bx - 6, by + 3], [bx - 9, by + 11]], vgrad(x, by - 19, by + 8, '#d4dde2', '#525d66'));
@@ -221,6 +240,11 @@ function folk(x: C, o: Folk, p: Pose, pass: number): void {
     return [hx, hyy];
   };
 
+  if (pass === 0 && o.wings) for (const k of [-1, 1]) {
+    const f = s * 6 + (p.br || 0);
+    blob(x, [[-6, sy + 4], [-26, sy - 26 - f], [-56, sy - 34 - f + k * 3], [-50, sy - 6 - f], [-16, sy + 12]], rgba(k < 0 ? mix(o.wings, '#000000', 0.35) : o.wings, 0.8));
+    blob(x, [[-6, sy + 8], [-34, sy + 12 + f], [-46, sy + 30 + f], [-22, sy + 30], [-8, sy + 18]], rgba(o.wings, 0.7));
+  }
   if (pass === 0) {
     if (o.cloak) {
       const sway = air ? -13 : -p.mv * 8 - s * 3;
@@ -265,6 +289,10 @@ function folk(x: C, o: Folk, p: Pose, pass: number): void {
       oval(x, -13 * B, sy + 1, 8 * B, 7, ag);
       line(x, [[-20 * B, sy + 3], [-7 * B, sy + 4]], '#c9a24a', 1.8);
     }
+    if (o.ermine) {
+      poly(x, [[-16 * B, sy - 5], [13 * B, sy - 5], [18 * B, sy + 9], [4 * B, sy + 14], [-19 * B, sy + 11]], '#efe8d8');
+      for (let i = 0; i < 9; i++) poly(x, [[-15 * B + i * 5.4, sy + (i % 2) * 6], [-14 * B + i * 5.4, sy + 5 + (i % 2) * 6], [-13 * B + i * 5.4, sy + (i % 2) * 6]], '#2a2020');
+    }
     line(x, [[-15 * B, -27], [15 * B, -27]], '#1b120b', 5);
     line(x, [[-15 * B, -28.6], [15 * B, -28.6]], rgba('#caa56a', 0.35), 1);
     poly(x, [[1, -31], [8, -31], [8, -23.5], [1, -23.5]], o.trim);
@@ -283,7 +311,7 @@ function folk(x: C, o: Folk, p: Pose, pass: number): void {
     const hx = 3;
     blob(x, [[hx - 13, hy + 1], [hx - 12, hy - 10], [hx, hy - 14], [hx + 12, hy - 9], [hx + 13, hy + 3], [hx + 7, hy + 12], [hx - 8, hy + 11]], vgrad(x, hy - 12, hy + 12, mix(o.skin, '#ffffff', 0.08), mix(o.skin, '#000000', 0.4)));
     // ear
-    if (o.hat !== 'helm' && o.hat !== 'grand' && o.hat !== 'hood') {
+    if (o.hat !== 'helm' && o.hat !== 'grand' && o.hat !== 'hood' && o.hat !== 'king') {
       poly(x, [[hx - 9, hy - 4], [hx - 24, hy - 9], [hx - 10, hy + 5]], mix(o.skin, '#000000', 0.12));
       line(x, [[hx - 11, hy - 1], [hx - 19, hy - 6]], rgba('#000000', 0.4), 1);
     }
@@ -309,7 +337,7 @@ function folk(x: C, o: Folk, p: Pose, pass: number): void {
     line(x, [[hx - 3, hy - 9], [hx + 7, hy - 5.4]], mix(o.beard, '#000000', 0.25), 2.6);
     line(x, [[hx + 10, hy - 5.6], [hx + 17, hy - 8.4]], mix(o.beard, '#000000', 0.25), 2.4);
     hatShape(x, o, hx + 1, hy - 9, air ? 5 : s * 1.6 + (p.br || 0));
-  } else if (o.hat === 'crook' || o.hat === 'grand') {
+  } else if (o.hat === 'crook' || o.hat === 'grand' || o.hat === 'king') {
     glow(x, 6, hy - 3, o.hat === 'crook' ? 9 : 8, o.eye, 0.7);
     glow(x, 16, hy - 3, o.hat === 'crook' ? 8 : 7, o.eye, 0.7);
   }
@@ -418,6 +446,12 @@ export const FOLK: Record<string, Folk> = {
   shield: { scale: 0.98, broad: 1.22, robe: '#3a4c74', robe2: '#4d6394', trim: '#d9b75a', hat: 'helm', hatC: '#3d5c9c', skin: '#d29a74', beard: '#7a5232', beardLen: 23, eye: '#241a12', near: 'mace', shield: true, armor: '#76838e' },
   mage: { scale: 0.92, broad: 0.98, robe: '#584380', robe2: '#7258a4', trim: '#e2c46c', cloak: '#3c2f60', hat: 'cone', hatC: '#5b4aa0', skin: '#d8b092', beard: '#e4e6ee', beardLen: 34, eye: '#a5e2ff', near: 'staff' },
   boss: { scale: 1.95, broad: 1.45, robe: '#4e1f2c', robe2: '#6a2b3a', trim: '#e2b850', cloak: '#701f30', hat: 'grand', hatC: '#a83040', skin: '#c8936c', beard: '#a85a2a', beardLen: 34, eye: '#ffe08a', near: 'hammer', armor: '#8b979f' },
+  witch: { scale: 0.9, broad: 0.96, robe: '#3a4a30', robe2: '#4f6440', trim: '#b8d04a', cloak: '#26301f', hat: 'crook', hatC: '#4a3f5a', skin: '#93ab62', beard: '#6f7f5a', beardLen: 14, eye: '#eaff8a', near: 'staff', moss: true },
+  lancer: { scale: 0.92, broad: 0.94, robe: '#5a2a6a', robe2: '#7a3c8c', trim: '#ff9ad8', hat: 'helm', hatC: '#e060a8', skin: '#d0b8e0', beard: '#e8d8f4', beardLen: 14, eye: '#ff8ae0', near: 'spear', armor: '#8a78b8', wings: '#c07aff' },
+  rscout: { scale: 0.82, broad: 0.95, robe: '#2f5a8a', robe2: '#4478b0', trim: '#ffd870', cloak: '#8a2c3a', hat: 'cone', hatC: '#2f62a8', skin: '#e0ac86', beard: '#c08a4a', beardLen: 22, eye: '#241a12', near: 'dagger' },
+  canopy: { scale: 0.86, broad: 0.96, robe: '#4a6a2c', robe2: '#66883c', trim: '#e8c860', cloak: '#35501f', hat: 'hood', hatC: '#5a7d30', skin: '#e0ac86', beard: '#d8b878', beardLen: 24, eye: '#241a12', near: 'bow' },
+  oakshield: { scale: 1.95, broad: 1.4, robe: '#2c4a7a', robe2: '#3c62a0', trim: '#ffd870', cloak: '#27406a', hat: 'helm', hatC: '#e8c04a', skin: '#d89a74', beard: '#e0d0a8', beardLen: 34, eye: '#241a12', near: 'mace', shield: true, armor: '#a0885a' },
+  king: { scale: 2.1, broad: 1.4, robe: '#5a1f6a', robe2: '#7a2c8c', trim: '#ffe28a', cloak: '#9a1f34', hat: 'king', hatC: '#a81f3a', skin: '#dba27c', beard: '#f0ead8', beardLen: 44, eye: '#ffe08a', near: 'hammer', armor: '#d0a84a', ermine: true },
 };
 
 /** Painterly pass: moonlit gradient, brush grain, then a thin rim light behind the figure. */
@@ -478,7 +512,8 @@ function finish(src: HTMLCanvasElement, w: number, h: number, seed: number, rim:
 }
 
 type Draw = (x: C, p: Pose, pass: number) => void;
-export interface SheetInfo { fw: number; fh: number; ox: number; oy: number }
+/** top is how far the drawn figure rises above its feet, hat and all. */
+export interface SheetInfo { fw: number; fh: number; ox: number; oy: number; top: number }
 export const SHEETS: Record<string, SheetInfo> = {};
 
 function sheet(scene: Phaser.Scene, key: string, w: number, h: number, fx: number, fy: number, frames: [string, Pose][], draw: Draw, rim: string, cracks = 0): void {
@@ -488,11 +523,18 @@ function sheet(scene: Phaser.Scene, key: string, w: number, h: number, fx: numbe
   const cols = Math.max(1, Math.floor(2048 / (w * RES)));
   const rows = Math.ceil(all.length / cols);
   const A = mk(cols * w, rows * h, RES);
+  let top = 0;
   all.forEach(([, p, stone], i) => {
     const b = mk(w, h, RES);
     b.x.translate(fx, fy);
     draw(b.x, p, 0);
     const f = finish(b.c, w, h, 41, stone ? '#c9d6d2' : rim, stone, stone ? 7 : cracks, '#ff6a2a');
+    if (i === 0) {
+      const d = f.getContext('2d')!.getImageData(0, 0, f.width, f.height).data;
+      let k = 3;
+      while (k < d.length && d[k] < 90) k += 4;
+      top = fy - Math.floor(k / 4 / f.width) / RES;
+    }
     const cx = (i % cols) * w;
     const cy = Math.floor(i / cols) * h;
     A.x.drawImage(f, cx, cy, w, h);
@@ -509,7 +551,7 @@ function sheet(scene: Phaser.Scene, key: string, w: number, h: number, fx: numbe
   });
   const t = scene.textures.addCanvas(key, A.c)!;
   all.forEach(([name], i) => t.add(name, 0, (i % cols) * w * RES, Math.floor(i / cols) * h * RES, w * RES, h * RES));
-  SHEETS[key] = { fw: w, fh: h, ox: fx / w, oy: fy / h };
+  SHEETS[key] = { fw: w, fh: h, ox: fx / w, oy: fy / h, top };
 }
 
 export const SPRITE_SCALE = 1 / RES;
@@ -539,6 +581,16 @@ const HIT: Record<string, [number, number]> = { dagger: [0.05, 0.05], spear: [0.
 
 export function buildFoe(scene: Phaser.Scene, type: string): void {
   const f: [string, Pose][] = [];
+  const cr = CREATURES[type];
+  if (cr) {
+    const big = cr.w > 200;
+    for (let i = 0; i < 6; i++) f.push(['walk' + i, { ph: i / 6, mv: 1, a1: 0, a2: 0 }]);
+    f.push(['wind', { ph: 0, mv: 0, a1: 1, a2: 0 }], ['hit', { ph: 0.25, mv: 0.4, a1: -1, a2: 0 }]);
+    if (cr.sleep) f.push(['sleep', { ph: 0, mv: 0, a1: 2, a2: 0 }]);
+    sheet(scene, type, cr.w, cr.h, cr.fx, cr.fy, f, cr.draw, cr.rim);
+    if (big) sheet(scene, type + 'Rage', cr.w, cr.h, cr.fx, cr.fy, f, cr.draw, '#ff8a5a', 9);
+    return;
+  }
   if (type === 'golem' || type === 'sprite') {
     for (let i = 0; i < 6; i++) f.push(['walk' + i, { ph: i / 6, mv: 1, a1: 0, a2: 0 }]);
     f.push(['wind', { ph: 0, mv: 0, a1: 1, a2: 0 }], ['hit', { ph: 0.25, mv: 0, a1: -1, a2: 0 }]);
@@ -553,8 +605,9 @@ export function buildFoe(scene: Phaser.Scene, type: string): void {
   f.push(['wind', { ph: 0.1, mv: 0.3, a1: WIND[n][0], w1: WIND[n][1], a2: 0.3, lean: -0.1 }]);
   f.push(['hit', { ph: 0.25, mv: 0.9, a1: HIT[n][0], w1: HIT[n][1], a2: -0.2, lean: 0.12 }]);
   const d: Draw = (x, p, k) => folk(x, o, p, k);
-  if (type === 'boss') {
-    sheet(scene, 'boss', 380, 330, 180, 300, f, d, '#ffd9a0');
-    sheet(scene, 'bossRage', 380, 330, 180, 300, f, d, '#ff8a5a', 9);
+  if (o.scale > 1.5) {
+    const h = type === 'king' ? 370 : 330;
+    sheet(scene, type, 400, h, 190, h - 30, f, d, '#ffd9a0');
+    sheet(scene, type + 'Rage', 400, h, 190, h - 30, f, d, '#ff8a5a', 9);
   } else sheet(scene, type, 150, 132, 66, 122, f, d, '#e8cf9c');
 }

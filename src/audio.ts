@@ -86,7 +86,10 @@ function hiss(f0: number, f1: number, dur: number, vol: number, q = 0.8, at = 0,
   s.stop(t + dur + 0.02);
 }
 
-const SCALE = [110, 130.81, 146.83, 164.81, 174.61, 220, 261.63, 329.63];
+// one scale and root per world: minor, phrygian, tritone, whole tone, major, royal minor
+const SCALES = [[0, 3, 5, 7, 8, 12, 15, 19], [0, 1, 5, 7, 8, 12, 13, 20], [0, 3, 5, 6, 10, 12, 15, 18], [0, 2, 4, 6, 8, 12, 14, 18], [0, 2, 4, 7, 9, 12, 16, 19], [0, 2, 3, 7, 8, 12, 14, 19]];
+const ROOTS = [1, 0.84, 0.94, 1.12, 1.335, 1.06];
+let world = 0;
 function tick(): void {
   if (!ac || ac.state !== 'running' || mood === 'quiet') return;
   const step = mood === 'boss' ? 0.21 : 0.42;
@@ -96,17 +99,17 @@ function tick(): void {
     const b = beat % 16;
     if (mood === 'boss') {
       if (b % 4 === 0) tone(95, 38, 0.24, 'sine', 0.5, at, music);
-      if (b % 2 === 0) tone([55, 55, 65.4, 51.9][Math.floor(beat / 16) % 4], 54, 0.19, 'sawtooth', 0.09, at, music);
+      if (b % 2 === 0) tone([55, 55, 65.4, 51.9][Math.floor(beat / 16) % 4] * ROOTS[world], 54 * ROOTS[world], 0.19, 'sawtooth', 0.09, at, music);
       if (b === 6 || b === 13) tone(220 * [1, 1.19, 1.06, 0.94][Math.floor(beat / 16) % 4], 208, 0.5, 'triangle', 0.09, at, music);
     } else {
       if (b === 0) {
-        const r = [55, 55, 43.65, 49][Math.floor(beat / 16) % 4];
+        const r = [55, 55, 43.65, 49][Math.floor(beat / 16) % 4] * ROOTS[world];
         tone(r, r, 6.4, 'sine', 0.2, at, music);
         tone(r * 1.5, r * 1.49, 6.2, 'triangle', 0.045, at, music);
         tone(r * 2.01, r * 2, 6.2, 'triangle', 0.04, at, music);
       }
       if (Math.random() < 0.34) {
-        const f = SCALE[Math.floor(Math.random() * SCALE.length)] * 2;
+        const f = 110 * ROOTS[world] * Math.pow(2, SCALES[world][Math.floor(Math.random() * 8)] / 12) * (world === 1 ? 4 : 2);
         tone(f, f * 0.995, 1.5, 'triangle', 0.055, at, music);
         tone(f, f, 1.1, 'sine', 0.018, at + 0.3, music);
       }
@@ -156,7 +159,7 @@ export function sfx(n: Sfx): void {
 
 export const audio = {
   unlock(): void { init(); if (ac && ac.state === 'suspended') void ac.resume(); },
-  mood(m: 'forest' | 'boss' | 'quiet'): void { mood = m; beat = 0; },
+  mood(m: 'forest' | 'boss' | 'quiet', w = 0): void { mood = m; world = w; beat = 0; },
   get muted(): boolean { return muted; },
   toggle(): boolean {
     muted = !muted;

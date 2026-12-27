@@ -1,7 +1,9 @@
-import Phaser from 'phaser';
-import { blob, C, glow, line, mix, mk, oval, P, poly, rgba, Rng, rng, TAU, vgrad } from './util';
+import type Phaser from 'phaser';
+import { buildWorld, buildWorldProps, crystals } from './worlds';
+import { blob, C, glow, LAYER_W, line, mix, mk, oval, P, PAD, WORLD_H, poly, rgba, Rng, rng, TAU, vgrad } from './util';
 
 export interface Theme {
+  world: number;
   skyTop: string;
   skyLow: string;
   moon: string;
@@ -18,17 +20,50 @@ export interface Theme {
   accent: string;
 }
 
-export const THEMES: Theme[] = [
-  { skyTop: '#070b14', skyLow: '#3d5470', moon: '#cfe0f5', moonX: 0.3, mist: '#58718c', far: '#2f4258', mid: '#18242f', near: '#0a1015', soil: '#2a2620', moss: '#5f7433', spore: 0x9fe8ff, castle: 0, stone: false, accent: '#8fd8ff' },
-  { skyTop: '#050d0f', skyLow: '#2b5650', moon: '#c9f0d2', moonX: 0.72, mist: '#417068', far: '#23463f', mid: '#122722', near: '#060f0d', soil: '#262119', moss: '#6c8a34', spore: 0xb6ff7a, castle: 0, stone: false, accent: '#a9f06a' },
-  { skyTop: '#0b0a18', skyLow: '#575476', moon: '#e6dcf2', moonX: 0.5, mist: '#66658a', far: '#3e3d5a', mid: '#20202f', near: '#0c0c14', soil: '#34343a', moss: '#5a6b3a', spore: 0xffc870, castle: 1, stone: true, accent: '#ffc46a' },
-  { skyTop: '#12060c', skyLow: '#74384a', moon: '#ffb9a0', moonX: 0.6, mist: '#7a4252', far: '#4f2a3a', mid: '#2a1721', near: '#10080d', soil: '#38323a', moss: '#59603a', spore: 0xff8a4a, castle: 2, stone: true, accent: '#ff8a5a' },
+type Look = Omit<Theme, 'world' | 'castle' | 'stone' | 'moonX'>;
+/** One base look per world, nudged for each of its four levels. */
+const LOOKS: { base: Look; stone?: boolean; days: (Partial<Look> & { moonX: number })[] }[] = [
+  { base: { skyTop: '#070b14', skyLow: '#3d5470', moon: '#cfe0f5', mist: '#58718c', far: '#2f4258', mid: '#18242f', near: '#0a1015', soil: '#2a2620', moss: '#5f7433', spore: 0x9fe8ff, accent: '#8fd8ff' }, days: [
+    { moonX: 0.3 },
+    { moonX: 0.72, skyTop: '#050d0f', skyLow: '#2b5650', moon: '#c9f0d2', mist: '#417068', far: '#23463f', mid: '#122722', near: '#060f0d', soil: '#262119', moss: '#6c8a34', spore: 0xb6ff7a, accent: '#a9f06a' },
+    { moonX: 0.5, skyTop: '#0b0a18', skyLow: '#575476', moon: '#e6dcf2', mist: '#66658a', far: '#3e3d5a', mid: '#20202f', near: '#0c0c14', soil: '#2c2830', spore: 0xffc870, accent: '#c8b4ff' },
+    { moonX: 0.6, skyTop: '#12060c', skyLow: '#74384a', moon: '#ffb9a0', mist: '#7a4252', far: '#4f2a3a', mid: '#2a1721', near: '#10080d', soil: '#33262a', spore: 0xff8a4a, accent: '#ff8a5a' }] },
+  { base: { skyTop: '#04050c', skyLow: '#1c2448', moon: '#a8c4ff', mist: '#34467c', far: '#232d54', mid: '#141a36', near: '#070915', soil: '#2c3350', moss: '#3a9a9a', spore: 0x7ac8ff, accent: '#4a8cff' }, days: [
+    { moonX: 0.4 },
+    { moonX: 0.6, skyLow: '#33204e', mist: '#553a80', far: '#35245a', mid: '#1f1538', near: '#0c0716', soil: '#372d50', moon: '#d8b0ff', accent: '#a45aff', moss: '#7a5ab8', spore: 0xc89aff },
+    { moonX: 0.3, skyLow: '#123a44', mist: '#1f6470', far: '#164450', mid: '#0c2830', near: '#041014', soil: '#23404a', moon: '#a0fff0', accent: '#2ad8c0', moss: '#2f9a80', spore: 0x7affea },
+    { moonX: 0.5, skyLow: '#4a1f3c', mist: '#7a3458', far: '#4c2240', mid: '#2a1226', near: '#12060f', soil: '#42293c', moon: '#ffb0d0', accent: '#ff4a90', moss: '#a04a78', spore: 0xff8ac0 }] },
+  { base: { skyTop: '#060d09', skyLow: '#4a6238', moon: '#e8f0a8', mist: '#62794a', far: '#3a4f30', mid: '#1d2b1a', near: '#0a110a', soil: '#2e2a1c', moss: '#7d9440', spore: 0xc8ff6a, accent: '#b6ff5a' }, days: [
+    { moonX: 0.65 },
+    { moonX: 0.35, skyTop: '#04100e', skyLow: '#2f6a58', mist: '#3f8068', far: '#265244', mid: '#122c26', near: '#06120f', accent: '#5affb0', spore: 0x7affc0 },
+    { moonX: 0.5, skyTop: '#0c0c08', skyLow: '#6e6440', mist: '#7e744c', far: '#504a30', mid: '#2a2719', near: '#110f09', accent: '#ffe06a', spore: 0xffe88a },
+    { moonX: 0.7, skyTop: '#0a0812', skyLow: '#4e4a68', mist: '#5c6a5a', far: '#38424a', mid: '#1c2428', near: '#0a0e10', accent: '#9aff5a' }] },
+  { base: { skyTop: '#140a2c', skyLow: '#74438e', moon: '#ffdcf5', mist: '#8f5cae', far: '#553272', mid: '#2e1a48', near: '#130a22', soil: '#3a2640', moss: '#4a9a72', spore: 0xffb0f0, accent: '#ff8ad8' }, days: [
+    { moonX: 0.35 },
+    { moonX: 0.7, skyTop: '#0c0a24', skyLow: '#454a96', mist: '#5c62b8', far: '#363c7c', mid: '#1c2050', near: '#0c0e26', spore: 0xb0c8ff, accent: '#7ab0ff' },
+    { moonX: 0.5, skyTop: '#22091c', skyLow: '#a04a70', mist: '#b4607e', far: '#6c3252', mid: '#3a1a32', near: '#1a0a18', spore: 0xffd08a, accent: '#ffb05a' },
+    { moonX: 0.55, skyTop: '#0a0418', skyLow: '#5a1f6a', mist: '#7a2f8c', far: '#451a5c', mid: '#24103a', near: '#10061c', spore: 0xff7ae0, accent: '#ff5ac8' }] },
+  { base: { skyTop: '#3f8a9a', skyLow: '#f0e6a8', moon: '#fff6cc', mist: '#d4e2a4', far: '#8fae78', mid: '#5f7f4c', near: '#33502c', soil: '#5a3f26', moss: '#6f9a3c', spore: 0xfff0a0, accent: '#ffd870' }, days: [
+    { moonX: 0.3 },
+    { moonX: 0.6, skyTop: '#4a90c8', skyLow: '#d8f0d0', mist: '#c4e4b8', far: '#80b088' },
+    { moonX: 0.4, skyTop: '#c07a4a', skyLow: '#ffdf90', mist: '#ecc880', far: '#b0a060', mid: '#7a7440', near: '#4a4824', moss: '#a08a34' },
+    { moonX: 0.7, skyTop: '#5a4a7a', skyLow: '#f8a870', moon: '#ffe0b0', mist: '#dca080', far: '#9a7c6a', mid: '#665448', near: '#382e2c', moss: '#7c8038' }] },
+  { base: { skyTop: '#2c1a48', skyLow: '#f09a58', moon: '#ffe4b0', mist: '#cc8c6c', far: '#8a5c50', mid: '#4e3430', near: '#1e1212', soil: '#4a3a34', moss: '#7a8a3a', spore: 0xffc070, accent: '#ffc870' }, stone: true, days: [
+    { moonX: 0.75 },
+    { moonX: 0.25, skyTop: '#141838', skyLow: '#6a5a9a', mist: '#7a6a9a', far: '#564a72', mid: '#30283f', near: '#120e1a', spore: 0xffe0a0 },
+    { moonX: 0.5, skyTop: '#1a0f0a', skyLow: '#5a3a24', mist: '#9a6a40', far: '#5e4028', mid: '#3a2618', near: '#170e08', spore: 0xffd890 },
+    { moonX: 0.5, skyTop: '#1a0a0c', skyLow: '#6a2a2a', mist: '#a85a3a', far: '#6a3828', mid: '#3e2018', near: '#180a08', spore: 0xff9a4a }] },
 ];
+export function themeFor(lv: number): Theme {
+  const world = Math.floor(lv / 4);
+  const L = LOOKS[world];
+  return { ...L.base, ...L.days[lv % 4], world, stone: !!L.stone, castle: 0 };
+}
 
-export const WORLD_H = 900;
+
 
 /** Draw fn at px and again wrapped so the tile repeats without a seam. */
-function wrap(x: C, W: number, px: number, reach: number, seed: number, fn: (r: Rng) => void): void {
+export function wrap(x: C, W: number, px: number, reach: number, seed: number, fn: (r: Rng) => void): void {
   for (const d of [-W, 0, W]) {
     if (px + d + reach < 0 || px + d - reach > W) continue;
     x.save();
@@ -38,7 +73,7 @@ function wrap(x: C, W: number, px: number, reach: number, seed: number, fn: (r: 
   }
 }
 
-function branch(x: C, r: Rng, px: number, py: number, a: number, len: number, wd: number, col: string, depth: number): void {
+export function branch(x: C, r: Rng, px: number, py: number, a: number, len: number, wd: number, col: string, depth: number): void {
   const bend = (r() - 0.5) * 0.7;
   const mx = px + Math.cos(a) * len * 0.5;
   const my = py + Math.sin(a) * len * 0.5;
@@ -56,14 +91,14 @@ function branch(x: C, r: Rng, px: number, py: number, a: number, len: number, wd
   if (r() > 0.4) branch(x, r, mx, my, a + (r() > 0.5 ? 1 : -1) * (0.6 + r() * 0.6), len * 0.5, wd * 0.42, col, depth - 2);
 }
 
-function trunk(x: C, r: Rng, base: number, h: number, w: number, col: string): void {
+export function trunk(x: C, r: Rng, base: number, h: number, w: number, col: string): void {
   const lean = (r() - 0.5) * w * 1.6;
   const pts: P[] = [[-w * 1.7, base + 8], [-w * 0.75, base - h * 0.1], [-w * 0.5, base - h * 0.45], [lean - w * 0.34, base - h], [lean + w * 0.34, base - h], [w * 0.55, base - h * 0.5], [w * 0.7, base - h * 0.1], [w * 1.8, base + 8]];
   blob(x, pts, col);
   poly(x, [[-w * 0.52, base], [lean - w * 0.34, base - h * 0.98], [lean + w * 0.34, base - h * 0.98], [w * 0.55, base]], col);
 }
 
-function deadTree(x: C, r: Rng, base: number, h: number, w: number, col: string, depth: number): void {
+export function deadTree(x: C, r: Rng, base: number, h: number, w: number, col: string, depth: number): void {
   trunk(x, r, base, h * 0.55, w, col);
   for (let i = 0; i < 4; i++) branch(x, r, (r() - 0.5) * w * 0.4, base - h * (0.38 + i * 0.055), -Math.PI / 2 + (i % 2 ? 1 : -1) * (0.25 + r() * 0.75), h * 0.24, w * 0.42, col, depth);
 }
@@ -111,7 +146,7 @@ function ghostTree(x: C, r: Rng, base: number, h: number, w: number, col: string
   blob(x, [[-7 * k, fy + 14 * k], [7 * k, fy + 14 * k], [6 * k, fy + 32 * k], [-6 * k, fy + 32 * k]], '#020304');
 }
 
-function banner(x: C, px: number, y: number, w: number, h: number, a = 1): void {
+export function banner(x: C, px: number, y: number, w: number, h: number, a = 1): void {
   x.globalAlpha = a;
   poly(x, [[px - w / 2, y], [px + w / 2, y], [px + w / 2, y + h], [px, y + h - w * 0.4], [px - w / 2, y + h]], vgrad(x, y, y + h, '#9a2b3b', '#46121f'));
   line(x, [[px - w / 2 - 3, y], [px + w / 2 + 3, y]], '#b8944a', 3);
@@ -151,7 +186,7 @@ function rampart(x: C, W: number, base: number, col: string, lit: string, full: 
   }
 }
 
-function mistFade(x: C, W: number, from: number, to: number, col: string, a: number): void {
+export function mistFade(x: C, W: number, from: number, to: number, col: string, a: number): void {
   x.globalCompositeOperation = 'source-atop';
   const g = x.createLinearGradient(0, from, 0, to);
   g.addColorStop(0, rgba(col, 0));
@@ -161,15 +196,17 @@ function mistFade(x: C, W: number, from: number, to: number, col: string, a: num
   x.globalCompositeOperation = 'source-over';
 }
 
-function put(scene: Phaser.Scene, key: string, c: HTMLCanvasElement): void {
+export function put(scene: Phaser.Scene, key: string, c: HTMLCanvasElement): void {
   if (scene.textures.exists(key)) scene.textures.remove(key);
   scene.textures.addCanvas(key, c);
 }
 
-export const LAYER_W = 1800;
+
 
 export function buildBackdrop(scene: Phaser.Scene, lv: number): void {
-  const T = THEMES[lv];
+  const T = themeFor(lv);
+  const cave = T.world === 1;
+  const inside = lv >= 22;
   const r = rng(100 + lv * 17);
   // sky
   const s = mk(1024, 576);
@@ -180,12 +217,16 @@ export function buildBackdrop(scene: Phaser.Scene, lv: number): void {
   g.addColorStop(1, mix(T.skyLow, '#000000', 0.45));
   x.fillStyle = g;
   x.fillRect(0, 0, 1024, 576);
-  for (let i = 0; i < 90; i++) oval(x, r() * 1024, r() * 260, 0.5 + r() * 0.9, 0.5 + r() * 0.9, rgba('#dfe9ff', 0.15 + r() * 0.45));
+  if (!cave && !inside && T.world !== 4) for (let i = 0; i < 90; i++) oval(x, r() * 1024, r() * 260, 0.5 + r() * 0.9, 0.5 + r() * 0.9, rgba('#dfe9ff', 0.15 + r() * 0.45));
   const mx = T.moonX * 1024;
   glow(x, mx, 128, 330, T.moon, 0.5);
   glow(x, mx, 128, 120, T.moon, 0.6);
-  oval(x, mx, 128, 41, 41, T.moon);
-  for (const [a, b, q] of [[-12, -9, 9], [11, 6, 12], [-6, 17, 6], [16, -16, 5]]) oval(x, mx + a, 128 + b, q, q * 0.9, rgba('#7f8ea8', 0.28));
+  if (!cave && !inside) oval(x, mx, 128, 41, 41, T.moon);
+  if (T.world < 4 && !cave) for (const [a, b, q] of [[-12, -9, 9], [11, 6, 12], [-6, 17, 6], [16, -16, 5]]) oval(x, mx + a, 128 + b, q, q * 0.9, rgba('#7f8ea8', 0.28));
+  if (T.world === 4) for (let i = 0; i < 9; i++) {
+    const a = mx - 420 + i * 100;
+    poly(x, [[mx - 12, 120], [mx + 12, 120], [a + 50, 576], [a - 14, 576]], rgba('#fff6cc', 0.05 + (i % 3) * 0.03));
+  }
   for (let i = 0; i < 46; i++) {
     const cx = r() * 1024;
     const cy = 60 + r() * 330;
@@ -196,7 +237,11 @@ export function buildBackdrop(scene: Phaser.Scene, lv: number): void {
     x.restore();
   }
   put(scene, 'sky', s.c);
+  buildWorld(scene, T, lv);
+}
 
+export function buildForest(scene: Phaser.Scene, T: Theme, lv: number): void {
+  const r = rng(140 + lv * 17);
   const W = LAYER_W;
   const base = 790;
   // far: misty pines
@@ -262,7 +307,7 @@ export function buildBackdrop(scene: Phaser.Scene, lv: number): void {
 }
 
 /** Solid ground slab. The texture carries 24px of overhang above and beside it. */
-export const PAD = 24;
+export { LAYER_W, PAD, WORLD_H };
 export function groundCanvas(w: number, d: number, T: Theme, seed: number, endL = true, endR = true): HTMLCanvasElement {
   const { c, x } = mk(w + PAD * 2, d + PAD, 1.5);
   const r = rng(seed);
@@ -310,6 +355,14 @@ export function groundCanvas(w: number, d: number, T: Theme, seed: number, endL 
       line(x, pts, rgba('#0d0906', 0.75), 5 - r() * 2);
       line(x, pts.map((q) => [q[0] - 1.4, q[1]] as P), rgba('#7d6748', 0.35), 1.2);
     }
+  }
+  if (T.world === 1) for (let i = 0; i < w / 150; i++) { const px = 30 + r() * (w - 60); crystals(x, r, px, 40 + r() * d * 0.5, 16 + r() * 12, T.accent); }
+  if (T.world === 5) for (let i = 0; i < w / 80; i++) {
+    const px = r() * w;
+    const rt: P[] = [[px, 4], [px + (r() - 0.5) * 60, d * 0.25], [px + (r() - 0.5) * 90, d * 0.55], [px + (r() - 0.5) * 110, d]];
+    x.lineJoin = 'round';
+    line(x, rt, '#4a3220', 15 - r() * 5);
+    line(x, rt.map((q) => [q[0] - 3, q[1]] as P), rgba('#b08a5a', 0.45), 2.6);
   }
   // moss blanket
   const dens = T.stone ? 0.28 : 1;
@@ -367,7 +420,7 @@ export function platformCanvas(w: number, T: Theme, seed: number): HTMLCanvasEle
   return c;
 }
 
-function prop(scene: Phaser.Scene, key: string, w: number, h: number, draw: (x: C, r: Rng) => void): void {
+export function prop(scene: Phaser.Scene, key: string, w: number, h: number, draw: (x: C, r: Rng) => void): void {
   if (scene.textures.exists(key)) return;
   const { c, x } = mk(w, h, 2);
   x.translate(w / 2, h);
@@ -380,6 +433,7 @@ function moss(x: C, r: Rng, w: number, y: number, n: number): void {
 }
 
 export function buildProps(scene: Phaser.Scene): void {
+  buildWorldProps(scene);
   prop(scene, 'skull', 44, 40, (x) => {
     blob(x, [[-17, -14], [-15, -31], [2, -38], [17, -30], [18, -15], [11, -8], [10, 1], [-7, 1], [-9, -7]], vgrad(x, -38, 0, '#c9c3a6', '#5a5542'));
     oval(x, -4, -17, 5, 5.6, '#0d0b08');

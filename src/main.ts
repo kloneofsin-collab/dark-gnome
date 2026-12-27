@@ -3,8 +3,9 @@ import '@fontsource/alegreya/latin-400.css';
 import '@fontsource/alegreya/latin-700.css';
 import './style.css';
 import Phaser from 'phaser';
-import { buildPlayer } from './art/characters';
+import { buildPlayer, SHEETS } from './art/characters';
 import { buildProps } from './art/scenery';
+import { FOES, LEVELS } from './data';
 import { Play } from './game';
 import { input } from './input';
 import { G } from './state';
@@ -12,16 +13,44 @@ import { ui } from './ui';
 
 if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch');
 
+/** Set when a phone cannot be turned by the browser: the whole game is drawn sideways instead. */
+let sideways = false;
+const small = (): boolean => document.body.classList.contains('touch') || window.innerWidth < 620;
+
 function measure(): void {
-  const w = window.innerWidth;
-  const h = window.innerHeight;
-  const touch = document.body.classList.contains('touch');
-  const tall = touch && h > w;
-  document.body.classList.toggle('tall', tall);
+  const W = window.innerWidth;
+  const H = window.innerHeight;
+  const upright = H > W && small();
+  if (!upright) sideways = false;
+  const w = sideways ? H : W;
+  const h = sideways ? W : H;
+  const stage = document.getElementById('stage')!;
+  stage.style.width = w + 'px';
+  stage.style.height = h + 'px';
+  stage.style.transform = sideways ? 'translateX(' + W + 'px) rotate(90deg)' : '';
+  document.documentElement.style.setProperty('--vw', w / 100 + 'px');
+  document.documentElement.style.setProperty('--vh', h / 100 + 'px');
+  document.body.classList.toggle('short', h <= 480);
+  document.body.classList.toggle('side', sideways);
+  document.body.classList.toggle('upright', upright && !sideways);
+  Play.hold = upright && !sideways;
+  if (Play.hold) input.clear();
   // Rendering above 2x costs phones a lot and shows little.
   const dpr = Math.min(window.devicePixelRatio || 1, Math.max(w, h) > 1500 ? 1.25 : 2);
-  Play.dims = { w, h, dpr, panel: tall ? Math.min(270, Math.round(h * 0.33)) : 0 };
-  document.documentElement.style.setProperty('--panel', Play.dims.panel + 'px');
+  Play.dims = { w, h, dpr };
+}
+
+async function wide(force: boolean): Promise<void> {
+  try {
+    await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+  } catch { /* not offered here */ }
+  try {
+    await (screen.orientation as unknown as { lock(o: string): Promise<void> }).lock('landscape');
+  } catch { /* not offered here */ }
+  if (!force) return;
+  window.setTimeout(() => {
+    if (window.innerHeight > window.innerWidth) { sideways = true; window.dispatchEvent(new Event('resize')); }
+  }, 500);
 }
 measure();
 
@@ -37,6 +66,7 @@ class Boot extends Phaser.Scene {
         pause: (p) => { play().paused = p; },
         cp: () => play().cp,
         level: () => play().level,
+        wide: (force) => void wide(force),
         heal: (n) => { if (game.scene.isActive('play')) play().p.hp += n; },
       });
       document.body.classList.add('ready');
@@ -70,4 +100,4 @@ window.addEventListener('resize', () => {
 });
 
 // Read by qa/verify.cjs.
-(window as unknown as { __dg: unknown }).__dg = { game, play, G, input, ui };
+(window as unknown as { __dg: unknown }).__dg = { game, play, G, input, ui, LEVELS, FOES, SHEETS, Play };

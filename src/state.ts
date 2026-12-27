@@ -1,11 +1,12 @@
 import { FoeType, MAX_LV, ORBS, OrbId, STATS, StatId, WANDS, WandId, XP_AT } from './data';
 
 export interface Run {
-  level: number; xp: number; lv: number; shards: number; orb: OrbId; wand: WandId;
+  /** level is where Continue goes; max is the furthest unlocked. */
+  level: number; max: number; won: boolean; xp: number; lv: number; shards: number; orb: OrbId; wand: WandId;
   owned: WandId[]; stats: Record<StatId, number>; kills: number; stoned: number; time: number;
 }
 const KEY = 'dark-gnome-run';
-export const fresh = (): Run => ({ level: 0, xp: 0, lv: 1, shards: 0, orb: 'ember', wand: 'bolt', owned: ['bolt'], stats: { cool: 0, orb: 0, hp: 0 }, kills: 0, stoned: 0, time: 0 });
+export const fresh = (): Run => ({ level: 0, max: 0, won: false, xp: 0, lv: 1, shards: 0, orb: 'ember', wand: 'bolt', owned: ['bolt'], stats: { cool: 0, orb: 0, hp: 0, last: 0 }, kills: 0, stoned: 0, time: 0 });
 
 export const G: { run: Run } = { run: fresh() };
 
@@ -15,7 +16,9 @@ export function save(): void {
 export function load(): Run | null {
   try {
     const r = JSON.parse(localStorage.getItem(KEY) || 'null') as Run | null;
-    return r && r.stats && r.owned && r.level >= 0 && r.level < 4 ? r : null;
+    if (!r || !r.stats || !r.owned || !(r.level >= 0 && r.level < 24)) return null;
+    const f = fresh();
+    return { ...f, ...r, max: Math.max(r.max ?? 0, r.level), stats: { ...f.stats, ...r.stats } };
   } catch { return null; }
 }
 export function wipe(): void {
@@ -24,7 +27,8 @@ export function wipe(): void {
 
 export const maxHp = (): number => 100 + G.run.stats.hp * 20 + Math.max(0, G.run.lv - 1) * 8;
 export const orbMul = (): number => (1 + G.run.stats.orb * 0.14) * (1 + (G.run.lv - 1) * 0.05);
-export const wandCd = (): number => 3 * (1 - G.run.stats.cool * 0.11);
+export const wandCd = (): number => 3 * Math.pow(0.91, G.run.stats.cool);
+export const stoneTime = (): number => 5.5 + G.run.stats.last * 0.8;
 export const orbUnlocked = (id: OrbId): boolean => G.run.lv >= ORBS.find((o) => o.id === id)!.lv;
 
 /** Returns how many levels were gained. */

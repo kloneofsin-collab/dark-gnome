@@ -99,3 +99,8 @@ export function hem(x0: number, y0: number, x1: number, y1: number, n: number, d
   }
   return out;
 }
+
+/** Shared scene sizes. They live here because scenery.ts and worlds.ts import each other. */
+export const LAYER_W = 1800;
+export const WORLD_H = 900;
+export const PAD = 24;

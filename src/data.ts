@@ -1,7 +1,8 @@
 export type OrbId = 'ember' | 'hellfire' | 'seeker' | 'nova';
-export type WandId = 'bolt' | 'wave' | 'shatter' | 'chain';
-export type StatId = 'cool' | 'orb' | 'hp';
-export type FoeType = 'scout' | 'sprite' | 'golem' | 'archer' | 'warden' | 'guard' | 'shield' | 'mage' | 'boss';
+export type WandId = 'bolt' | 'wave' | 'shatter' | 'chain' | 'gaze';
+export type StatId = 'cool' | 'orb' | 'hp' | 'last';
+export type FoeType = 'scout' | 'sprite' | 'golem' | 'archer' | 'warden' | 'guard' | 'shield' | 'mage' | 'bat' | 'crawler' | 'lurker' | 'toad' | 'stalker' | 'witch' | 'thorn' | 'pixie' | 'lancer' | 'rscout' | 'canopy' | 'boss' | 'troll' | 'bogmother' | 'nightbloom' | 'oakshield' | 'king';
+export type Ai = 'melee' | 'charge' | 'shield' | 'slam' | 'lob' | 'aim' | 'fan' | 'fly' | 'flyshoot' | 'hop' | 'boss';
 
 export interface OrbDef { id: OrbId; name: string; lv: number; dmg: number; cd: number; speed: number; color: number; hot: number; note: string }
 export const ORBS: OrbDef[] = [
@@ -17,77 +18,75 @@ export const WANDS: WandDef[] = [
   { id: 'wave', name: 'Gorgon Wave', cost: 30, note: 'A wide wave petrifies everything in front of you.' },
   { id: 'shatter', name: 'Shatter Curse', cost: 50, note: 'Statues burst into shrapnel that wounds nearby foes.' },
   { id: 'chain', name: 'Obsidian Chain', cost: 75, note: 'The curse leaps to three more enemies.' },
+  { id: 'gaze', name: 'Basilisk Gaze', cost: 260, note: 'Petrifies everything around you, near and far.' },
 ];
 export interface StatDef { id: StatId; name: string; base: number; step: number; max: number; note: string }
 export const STATS: StatDef[] = [
-  { id: 'cool', name: 'Quick Wand', base: 12, step: 9, max: 5, note: 'Wand recharges 11% faster' },
-  { id: 'orb', name: 'Orb Power', base: 14, step: 11, max: 5, note: 'Orbs hit 14% harder' },
-  { id: 'hp', name: 'Gnarled Heart', base: 12, step: 9, max: 5, note: '+20 max health' },
+  { id: 'cool', name: 'Quick Wand', base: 12, step: 9, max: 10, note: 'Wand recharges 9% faster' },
+  { id: 'orb', name: 'Orb Power', base: 14, step: 11, max: 15, note: 'Orbs hit 14% harder' },
+  { id: 'hp', name: 'Gnarled Heart', base: 12, step: 9, max: 15, note: '+20 max health' },
+  { id: 'last', name: 'Lasting Stone', base: 20, step: 14, max: 6, note: 'Statues stay stone 0.8s longer' },
 ];
 
 /** Total XP needed to reach level index+1. */
-export const XP_AT = [0, 80, 330, 680, 1080, 1300];
+export const XP_AT = [0, 80, 330, 680, 1080];
+for (let i = 5; i < 24; i++) XP_AT.push(XP_AT[i - 1] + 330 + i * 12);
 export const MAX_LV = XP_AT.length;
 
-export interface FoeDef { name: string; hp: number; w: number; h: number; speed: number; dmg: number; xp: number; shards: number; wind: number; cd: number; range: number }
+export interface FoeDef { name: string; ai: Ai; hp: number; w: number; h: number; speed: number; dmg: number; xp: number; shards: number; wind: number; cd: number; range: number }
+const F = (name: string, ai: Ai, hp: number, w: number, h: number, speed: number, dmg: number, xp: number, shards: number, wind: number, cd: number, range: number): FoeDef => ({ name, ai, hp, w, h, speed, dmg, xp, shards, wind, cd, range });
 export const FOES: Record<FoeType, FoeDef> = {
-  scout: { name: 'Gnome Scout', hp: 34, w: 40, h: 66, speed: 105, dmg: 9, xp: 10, shards: 2, wind: 0.42, cd: 1.2, range: 96 },
-  sprite: { name: 'Forest Sprite', hp: 20, w: 40, h: 44, speed: 95, dmg: 8, xp: 9, shards: 2, wind: 0.4, cd: 2.2, range: 330 },
-  golem: { name: 'Moss Golem', hp: 120, w: 74, h: 92, speed: 48, dmg: 15, xp: 24, shards: 5, wind: 0.85, cd: 1.8, range: 190 },
-  archer: { name: 'Toadstool Archer', hp: 38, w: 42, h: 68, speed: 70, dmg: 10, xp: 14, shards: 3, wind: 0.6, cd: 1.7, range: 540 },
-  warden: { name: 'Lantern Warden', hp: 60, w: 44, h: 80, speed: 62, dmg: 12, xp: 17, shards: 3, wind: 0.65, cd: 2, range: 480 },
-  guard: { name: 'Royal Guard', hp: 72, w: 46, h: 82, speed: 90, dmg: 14, xp: 17, shards: 3, wind: 0.6, cd: 1.6, range: 290 },
-  shield: { name: 'Shield-Bearer', hp: 88, w: 54, h: 86, speed: 56, dmg: 14, xp: 20, shards: 4, wind: 0.5, cd: 1.4, range: 96 },
-  mage: { name: 'Crystal Mage', hp: 54, w: 44, h: 84, speed: 55, dmg: 11, xp: 20, shards: 4, wind: 0.7, cd: 2.1, range: 540 },
-  boss: { name: 'Sir Brambleiron', hp: 3600, w: 120, h: 178, speed: 82, dmg: 18, xp: 120, shards: 30, wind: 0.8, cd: 1.3, range: 0 },
+  scout: F('Gnome Scout', 'melee', 34, 40, 66, 105, 9, 10, 2, 0.42, 1.2, 96),
+  sprite: F('Forest Sprite', 'fly', 20, 40, 44, 95, 8, 9, 2, 0.4, 2.2, 330),
+  golem: F('Moss Golem', 'slam', 120, 74, 92, 48, 15, 24, 5, 0.85, 1.8, 190),
+  archer: F('Toadstool Archer', 'lob', 38, 42, 68, 70, 10, 14, 3, 0.6, 1.7, 540),
+  warden: F('Lantern Warden', 'aim', 60, 44, 80, 62, 12, 17, 3, 0.65, 2, 480),
+  guard: F('Royal Guard', 'charge', 72, 46, 82, 90, 14, 17, 3, 0.6, 1.6, 290),
+  shield: F('Shield-Bearer', 'shield', 88, 54, 86, 56, 14, 20, 4, 0.5, 1.4, 96),
+  mage: F('Crystal Mage', 'fan', 54, 44, 84, 55, 11, 20, 4, 0.7, 2.1, 540),
+  bat: F('Cave Bat', 'fly', 24, 44, 40, 125, 8, 10, 2, 0.35, 1.7, 360),
+  crawler: F('Crystal Crawler', 'melee', 48, 62, 44, 125, 10, 14, 3, 0.4, 1.1, 120),
+  lurker: F('Stone Lurker', 'slam', 95, 70, 74, 62, 14, 22, 4, 0.7, 1.7, 190),
+  toad: F('Bog Toad', 'hop', 52, 60, 48, 0, 11, 15, 3, 0.45, 1.3, 420),
+  stalker: F('Mire Stalker', 'charge', 66, 56, 68, 100, 13, 18, 3, 0.5, 1.5, 270),
+  witch: F('Swamp Witch', 'lob', 54, 42, 84, 58, 12, 20, 4, 0.65, 2, 560),
+  thorn: F('Thorn Sprite', 'fly', 34, 42, 46, 125, 10, 13, 2, 0.35, 1.6, 360),
+  pixie: F('Dark Pixie', 'flyshoot', 38, 40, 46, 85, 10, 16, 3, 0.55, 1.9, 480),
+  lancer: F('Fae Lancer', 'charge', 74, 44, 84, 105, 14, 20, 4, 0.55, 1.4, 320),
+  rscout: F('Royal Scout', 'melee', 46, 40, 66, 135, 11, 14, 3, 0.36, 1, 105),
+  canopy: F('Canopy Archer', 'aim', 46, 42, 74, 70, 12, 18, 3, 0.6, 1.7, 600),
+  boss: F('Sir Brambleiron', 'boss', 3600, 120, 178, 82, 18, 160, 34, 0.8, 1.3, 0),
+  troll: F('Gloomfang', 'boss', 5600, 130, 170, 92, 18, 180, 44, 0.8, 1.3, 0),
+  bogmother: F('Bogmother Muckroot', 'boss', 8200, 170, 140, 58, 18, 200, 54, 0.8, 1.3, 0),
+  nightbloom: F('Queen Nightbloom', 'boss', 11000, 84, 178, 100, 17, 220, 64, 0.8, 1.3, 0),
+  oakshield: F('Captain Oakshield', 'boss', 12500, 124, 176, 98, 18, 240, 74, 0.8, 1.3, 0),
+  king: F('Gnome King Alderheart', 'boss', 27000, 130, 200, 96, 19, 400, 120, 0.8, 1.3, 0),
 };
 
+export type Attack = 'slam' | 'barrage' | 'summon' | 'charge' | 'leap' | 'roots' | 'volley' | 'bloom' | 'blink';
+export interface BossDef {
+  title: string; sub: string; phases: Attack[][]; cries: Partial<Record<Attack, string>>; turns: string[];
+  adds: FoeType[]; drop: 'acorn' | 'rockfall' | 'petal' | 'bubble'; shot: 'bubble' | 'petal' | 'crystal' | 'royal'; floats?: boolean;
+}
+export const BOSSES: Partial<Record<FoeType, BossDef>> = {
+  boss: { title: 'Sir Brambleiron', sub: 'Grand Warden of the forest', phases: [['slam', 'barrage'], ['slam', 'barrage', 'summon'], ['slam', 'barrage', 'summon', 'charge']], cries: { barrage: 'ROYAL ACORNS!', summon: 'TO ME, SCOUTS!' }, turns: ['ARMOR CRACKED!', 'ENRAGED!'], adds: ['scout', 'scout'], drop: 'acorn', shot: 'crystal' },
+  troll: { title: 'Gloomfang', sub: 'The Cavern Troll', phases: [['slam', 'leap'], ['slam', 'leap', 'barrage'], ['leap', 'barrage', 'charge', 'summon']], cries: { barrage: 'THE ROOF FALLS!', summon: 'SCREEEECH!' }, turns: ['THE CAVE SHAKES!', 'BLOOD MAD!'], adds: ['bat', 'bat'], drop: 'rockfall', shot: 'crystal' },
+  bogmother: { title: 'Bogmother Muckroot', sub: 'She who drowned the village', phases: [['volley', 'roots'], ['volley', 'roots', 'leap', 'summon'], ['volley', 'roots', 'leap', 'barrage', 'summon']], cries: { volley: 'BLORP!', roots: 'ROOTS, RISE!', summon: 'COME, CHILDREN!', barrage: 'DROWN!' }, turns: ['THE BOG BOILS!', 'MOTHER IS ANGRY!'], adds: ['toad', 'toad'], drop: 'bubble', shot: 'bubble' },
+  nightbloom: { title: 'Queen Nightbloom', sub: 'The deadliest flower', phases: [['volley', 'blink', 'roots'], ['volley', 'blink', 'roots', 'bloom'], ['bloom', 'blink', 'roots', 'barrage', 'summon']], cries: { volley: 'PRETTY, PRETTY!', roots: 'THORNS!', bloom: 'BLOOM!', summon: 'DANCE FOR ME!', barrage: 'PETALFALL!' }, turns: ['HER PETALS OPEN!', 'NIGHT FALLS!'], adds: ['thorn', 'pixie'], drop: 'petal', shot: 'petal', floats: true },
+  oakshield: { title: 'Captain Oakshield', sub: 'Shield of the tree houses', phases: [['charge', 'slam'], ['charge', 'slam', 'barrage', 'summon'], ['charge', 'leap', 'slam', 'barrage', 'summon']], cries: { barrage: 'LOOSE ACORNS!', summon: 'ROYAL SCOUTS!' }, turns: ['SHIELD SPLINTERED!', 'LAST STAND!'], adds: ['rscout', 'rscout'], drop: 'acorn', shot: 'crystal' },
+  king: { title: 'The Gnome King', sub: 'Alderheart, Lord of the Great Tree Castle', phases: [['slam', 'volley', 'barrage'], ['slam', 'volley', 'roots', 'summon'], ['leap', 'roots', 'bloom', 'charge', 'barrage'], ['leap', 'bloom', 'roots', 'charge', 'volley', 'summon', 'barrage']], cries: { volley: 'KNEEL!', barrage: 'ACORNS OF THE CROWN!', roots: 'THE TREE OBEYS ME!', summon: 'ROYAL GUARD!', bloom: 'BY MY CROWN!' }, turns: ['THE KING RISES!', 'THE TREE WAKES!', 'THE CROWN BURNS!'], adds: ['guard', 'rscout'], drop: 'acorn', shot: 'royal' },
+};
+
+export type Surface = [number, number, number, ('deck' | 'bridge')?];
 export interface LevelDef {
-  name: string;
-  place: string;
-  length: number;
-  ground: [number, number, number][];
-  plats: [number, number, number][];
-  foes: [FoeType, number, number?][];
-  shards: [number, number, number][];
-  hearts: [number, number][];
-  checkpoints: number[];
-  exit: number;
+  name: string; place: string; length: number;
+  ground: Surface[]; plats: [number, number, number][];
+  foes: [FoeType, number, number?][]; shards: [number, number, number][]; hearts: [number, number][];
+  checkpoints: number[]; thorns: [number, number, number][]; exit: number;
 }
 
-export const LEVELS: LevelDef[] = [
-  {
-    name: 'The Whispering Mire', place: 'Dark forest outskirts', length: 8000,
-    ground: [[0, 1120, 760], [1270, 2010, 760], [2010, 2520, 690], [2690, 3500, 760], [3500, 3920, 670], [4080, 5380, 760], [5550, 6220, 690], [6220, 6860, 760], [7030, 8000, 760]],
-    plats: [[560, 640, 190], [830, 535, 180], [1110, 640, 170], [1580, 635, 190], [2525, 590, 160], [2960, 625, 210], [3250, 520, 180], [3930, 590, 160], [4430, 635, 210], [4720, 530, 180], [5385, 600, 150], [5800, 565, 190], [6420, 635, 200], [6865, 640, 150], [7260, 635, 200]],
-    foes: [['scout', 720], ['scout', 1010], ['sprite', 1200, 560], ['scout', 1480], ['scout', 1800], ['sprite', 2100, 500], ['scout', 2320], ['scout', 2900], ['sprite', 3050, 480], ['scout', 3300], ['scout', 3740], ['sprite', 4010, 460], ['scout', 4320], ['sprite', 4520, 470], ['scout', 4650], ['scout', 4880], ['scout', 5160], ['sprite', 5460, 450], ['scout', 5750], ['scout', 5890, 565], ['scout', 6080], ['sprite', 6350, 470], ['scout', 6560], ['scout', 6720], ['sprite', 6960, 480], ['scout', 7330], ['scout', 7450], ['scout', 7560]],
-    shards: [[600, 600, 4], [870, 495, 4], [1150, 600, 3], [1620, 595, 4], [2560, 550, 3], [3280, 480, 4], [3960, 550, 3], [4760, 490, 4], [5420, 560, 3], [5840, 525, 3], [6460, 595, 4], [7300, 595, 4]],
-    hearts: [[3340, 510], [6510, 625]], checkpoints: [2780, 5640], exit: 7800,
-  },
-  {
-    name: 'Hollowroot Thicket', place: 'The deep, haunted woods', length: 8700,
-    ground: [[0, 900, 760], [1040, 1700, 700], [1700, 2350, 760], [2520, 3000, 690], [3160, 4100, 760], [4100, 4560, 670], [4730, 6000, 760], [6170, 6800, 690], [6800, 7200, 610], [7370, 8700, 760]],
-    plats: [[420, 640, 180], [900, 610, 150], [1250, 575, 190], [1880, 635, 200], [2150, 530, 170], [2360, 610, 160], [3005, 580, 160], [3420, 635, 200], [3700, 530, 190], [4565, 580, 160], [5000, 635, 200], [5280, 530, 180], [6005, 620, 150], [6420, 565, 190], [7205, 620, 150], [7620, 635, 200], [7900, 530, 190]],
-    foes: [['scout', 640], ['archer', 830], ['golem', 1400], ['archer', 1320, 575], ['sprite', 1650, 470], ['warden', 2000], ['scout', 2220], ['archer', 2760], ['golem', 2900], ['sprite', 3080, 450], ['warden', 3480], ['archer', 3780, 530], ['golem', 3900], ['sprite', 4200, 420], ['archer', 4420], ['warden', 5030], ['golem', 5330], ['archer', 5360, 530], ['warden', 5520], ['sprite', 6080, 430], ['archer', 6500, 565], ['golem', 6620], ['warden', 6700], ['archer', 7100], ['sprite', 7290, 420], ['warden', 7680], ['archer', 7980, 530], ['golem', 7900], ['scout', 8100], ['golem', 8260]],
-    shards: [[450, 600, 4], [1280, 535, 4], [1920, 595, 4], [2180, 490, 3], [3040, 540, 3], [3730, 490, 4], [4600, 540, 3], [5310, 490, 4], [6040, 580, 3], [6450, 525, 4], [7240, 580, 3], [7930, 490, 4]],
-    hearts: [[2200, 520], [5060, 625], [7700, 625]], checkpoints: [2600, 4180, 6250], exit: 8500,
-  },
-  {
-    name: 'The Outer Bastion', place: 'Stone gates of the Gnome Kingdom', length: 8900,
-    ground: [[0, 1000, 760], [1160, 1800, 760], [1800, 2300, 680], [2300, 2700, 600], [2870, 3700, 760], [3860, 4400, 690], [4400, 4900, 610], [5060, 6180, 760], [6350, 6900, 690], [6900, 7400, 610], [7570, 8900, 760]],
-    plats: [[500, 640, 200], [1005, 620, 150], [1420, 635, 190], [2705, 610, 150], [3080, 635, 200], [3360, 530, 190], [3705, 610, 150], [4905, 620, 150], [5300, 635, 200], [5580, 530, 180], [6185, 620, 150], [6540, 565, 190], [7405, 620, 150], [7800, 635, 200], [8080, 530, 190]],
-    foes: [['guard', 760], ['scout', 920], ['guard', 1350], ['mage', 1480, 635], ['shield', 1650], ['archer', 2050], ['guard', 2200], ['mage', 2540], ['shield', 3050], ['guard', 3250], ['mage', 3420, 530], ['shield', 3560], ['guard', 4050], ['warden', 4250], ['shield', 4600], ['mage', 4780], ['guard', 5250], ['shield', 5450], ['mage', 5640, 530], ['guard', 5760], ['mage', 6620, 565], ['shield', 6680], ['guard', 6800], ['mage', 7150], ['shield', 7290], ['guard', 7750], ['warden', 7900], ['mage', 8160, 530], ['shield', 8150], ['guard', 8360]],
-    shards: [[540, 600, 4], [1040, 580, 3], [1460, 595, 4], [2740, 570, 3], [3110, 595, 4], [3400, 490, 4], [4940, 580, 3], [5620, 490, 4], [6220, 580, 3], [6570, 525, 4], [7440, 580, 3], [8110, 490, 4]],
-    hearts: [[2420, 590], [5350, 625], [7850, 625]], checkpoints: [2380, 3930, 6420], exit: 8700,
-  },
-  {
-    name: 'Citadel Courtyard', place: 'Mini-boss: Sir Brambleiron', length: 1900,
-    ground: [[0, 1900, 760]],
-    plats: [[330, 625, 200], [1370, 625, 200], [850, 540, 200]],
-    foes: [['boss', 1330]], shards: [[370, 585, 4], [1410, 585, 4], [890, 500, 4]],
-    hearts: [[940, 530]], checkpoints: [], exit: -1,
-  },
-];
+export const WORLDS = ['Dark Forest', 'Dark Caves', 'Dark Swamps', 'Deadly Fairy Forest', 'Gnome Tree Houses', 'Great Tree Castle'];
+export const worldOf = (lv: number): number => Math.floor(lv / 4);
 
 export interface Card { kicker: string; title: string; text: string[]; go: string }
 export const PROLOGUE: Card = {
@@ -95,14 +94,35 @@ export const PROLOGUE: Card = {
   text: ['They called you a curse and drove you out beneath the dead pines. The gnomes barred their gates and forgot your name.', 'The forest did not forget. It gave you fire for your hands and a wand that turns flesh to stone.', 'Tonight, the Hollow is yours. Then the kingdom.'],
   go: 'Continue',
 };
-export const CARDS: Card[] = [
-  { kicker: 'Level 1', title: 'The Whispering Mire', text: ['Gnome Scouts patrol the forest edge, and the sprites carry their warnings.', 'Silence them all.'], go: 'Enter the mire' },
-  { kicker: 'Level 2', title: 'Hollowroot Thicket', text: ['The mire kneels. Deeper in, the old roots still serve the king.', 'Moss Golems wake. Wardens raise their lanterns against you.'], go: 'Enter the thicket' },
-  { kicker: 'Level 3', title: 'The Outer Bastion', text: ['The forest is yours. Now the trees end and the walls begin.', 'Shield-Bearers turn fire aside. Stone does not care about shields.'], go: 'Storm the gates' },
-  { kicker: 'Level 4: Mini-boss', title: 'Citadel Courtyard', text: ['One gnome stands between you and the throne: Sir Brambleiron, Grand Warden of the Kingdom.', 'He held these gates for a hundred years. Break him.'], go: 'Face the Warden' },
+export const STORY: [string, string][] = [
+  ['Gnome Scouts patrol the forest edge, and the sprites carry their warnings. Silence them all.', 'Enter the mire'],
+  ['The mire kneels. Deeper in, Moss Golems wake and wardens raise their lanterns against you.', 'Enter the thicket'],
+  ['The gnomes bury their wardens along this road. Tonight there will be more of them to bury.', 'Walk the road'],
+  ['Sir Brambleiron has guarded this forest for a hundred years. Break him and the trees are yours.', 'Face the Warden'],
+  ['The gnomes sealed the forest road, so you will go under it. Something down there glitters, and it has legs.', 'Go below'],
+  ['Every sound comes back twice in the galleries. Climb the ledges and trust your second jump.', 'Climb'],
+  ['The boulders are breathing. Burn them before they stand up.', 'Go deeper'],
+  ['Gloomfang the troll has eaten every army that came this way. He leaps. Do not be underneath.', 'Wake the troll'],
+  ['The caves empty into black water. The planks hold, mostly. The toads are hungrier than they look.', 'Step onto the planks'],
+  ['Witches keep the green lamps burning. They throw what they brew.', 'Follow the lights'],
+  ['An old village sleeps under this water. Its roots remember who drowned it.', 'Wade in'],
+  ['Bogmother Muckroot rises from her pool. Watch the ground: her roots come up through it.', 'Meet the Bogmother'],
+  ['Flowers as tall as towers, and not one of them kind. The fair folk have already seen you.', 'Enter the petals'],
+  ['The thorns move when you are not looking. Take the high path where you can.', 'Enter the maze'],
+  ['Lanterns, music, dancing. You were not invited.', 'Spoil the party'],
+  ['Queen Nightbloom never stands still. Strike when she stops to sing.', 'Court the Queen'],
+  ['Sunlight, and warm windows in the trees. The Gnome Kingdom at last. Cross its bridges and burn its peace.', 'Climb to the village'],
+  ['Bridge after bridge, house after house. The archers have the high branches.', 'Take the rope road'],
+  ['The market bell is ringing. Every shield in the village is coming to meet you.', 'Ring it louder'],
+  ['Captain Oakshield blocks fire from the front. Stone does not care about shields.', 'Break the shield'],
+  ['A tree so vast they carved a castle from it. The roots are its walls, and the walls are alive.', 'Storm the Rootgate'],
+  ['Climb the bark battlements. The whole Royal Guard stands between you and the crown.', 'Climb the wall'],
+  ['Colored light falls through the heart of the tree. The throne room is one door away.', 'Enter the hall'],
+  ['The Gnome King exiled you himself. He has a hammer, a crown and a living castle. You have fire, and stone.', 'Face the Gnome King'],
 ];
 export const VICTORY: Card = {
-  kicker: 'The kingdom has fallen', title: 'Lord of the Hollow',
-  text: ['Brambleiron lies in pieces across his own courtyard, and every piece is stone.', 'The banners burn. The gnomes bow. Somewhere below the citadel, something older has noticed you.'],
-  go: 'Conquer again',
+  kicker: 'The Gnome King has fallen', title: 'Lord of the Hollow',
+  text: ['Alderheart lies in pieces before his own throne, and every piece is stone.', 'Forest, cave, swamp, bower, village and castle. You burned your name into all of them.'],
+  go: 'Back to the map',
 };
+export { LEVELS } from './levels';
