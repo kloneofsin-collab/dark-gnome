@@ -1,0 +1,1015 @@
+import Phaser from 'phaser';
+import { audio, sfx } from './audio';
+import { buildFoe, SHEETS, SPRITE_SCALE } from './art/characters';
+import { buildBackdrop, groundCanvas, LAYER_W, PAD, platformCanvas, Theme, THEMES, WORLD_H } from './art/scenery';
+import { rng } from './art/util';
+import { stepBoss } from './boss';
+import { FoeDef, FOES, FoeType, LevelDef, LEVELS, ORBS, OrbDef, XP_AT } from './data';
+import { input } from './input';
+import { addXp, G, maxHp, orbMul, save, wandCd } from './state';
+import { ui } from './ui';
+
+export interface Foe {
+  t: FoeType; d: FoeDef; spr: Phaser.GameObjects.Sprite; x: number; y: number; hp: number; max: number;
+  dir: number; st: string; tm: number; cd: number; stone: number; cursed: boolean; flash: number;
+  x0: number; x1: number; ph: number; home: number; slow: number; dead: boolean; vx: number; vy: number; hitDone: boolean; seen: boolean;
+  phase: number; lastAtk: string; blink: number;
+}
+type ShotKind = 'spore' | 'flame' | 'crystal' | 'shock' | 'acorn';
+interface Shot { kind: ShotKind; spr: Phaser.GameObjects.Image; x: number; y: number; vx: number; vy: number; g: number; r: number; dmg: number; life: number; floor: number }
+interface Orb { d: OrbDef; core: Phaser.GameObjects.Image; halo: Phaser.GameObjects.Image; x: number; y: number; vx: number; vy: number; life: number; dmg: number }
+interface Curse { spr: Phaser.GameObjects.Image; x: number; y: number; vx: number; vy: number; life: number; wave: boolean; hit: Set<Foe> }
+interface Loot { kind: 'shard' | 'xp' | 'heart'; spr: Phaser.GameObjects.Image; x: number; y: number; vx: number; vy: number; age: number; n: number; still: boolean }
+interface Marker { x: number; tm: number; spr: Phaser.GameObjects.Image; nut: Phaser.GameObjects.Image; dmg: number }
+
+export class Play extends Phaser.Scene {
+  level = 0;
+  L!: LevelDef;
+  T!: Theme;
+  paused = false;
+  over: '' | 'dead' | 'won' = '';
+  stop = 0;
+  clock = 0;
+  slowmo = 0;
+  p = { x: 0, y: 0, vx: 0, vy: 0, face: 1, hp: 100, inv: 0, ground: true, coyote: 0, jumps: 0, buf: 0, shoot: 0, wandT: 0, orbCd: 0, wandCd: 0, hurt: 0, run: 0, safeX: 0, safeY: 0, held: false };
+  foes: Foe[] = [];
+  orbs: Orb[] = [];
+  curses: Curse[] = [];
+  shots: Shot[] = [];
+  loot: Loot[] = [];
+  markers: Marker[] = [];
+  boss: Foe | null = null;
+  cp = -1;
+  spr!: Phaser.GameObjects.Sprite;
+  private handGlow!: Phaser.GameObjects.Image;
+  private wandGlow!: Phaser.GameObjects.Image;
+  private bars!: Phaser.GameObjects.Graphics;
+  private bolts!: Phaser.GameObjects.Graphics;
+  private arcs: { pts: [number, number][]; t: number }[] = [];
+  private em: Record<string, Phaser.GameObjects.Particles.ParticleEmitter> = {};
+  private texts: { o: Phaser.GameObjects.Text; t: number; vy: number }[] = [];
+  private sky!: Phaser.GameObjects.Image;
+  private spores: { o: Phaser.GameObjects.Image; x: number; y: number; s: number; k: number }[] = [];
+  private fogs: { o: Phaser.GameObjects.Image; v: number }[] = [];
+  private flames: { o: Phaser.GameObjects.Image; x: number; y: number; k: number }[] = [];
+  private totems: { x: number; lit: Phaser.GameObjects.Image }[] = [];
+  private portal: Phaser.GameObjects.Image[] = [];
+  private acc = 0;
+  private sx = 0;
+  private sy = 0;
+  view = { w: 1280, h: 720 };
+  static dims = { w: 1280, h: 720, dpr: 1, panel: 0 };
+
+  constructor() { super('play'); }
+
+  init(d: { level: number; cp?: number }): void {
+    this.level = d.level;
+    this.cp = d.cp ?? -1;
+  }
+
+  create(): void {
+    const L = (this.L = LEVELS[this.level]);
+    const T = (this.T = THEMES[this.level]);
+    this.paused = false; this.over = ''; this.stop = 0; this.clock = 0; this.slowmo = 0; this.acc = 0;
+    this.foes = []; this.orbs = []; this.curses = []; this.shots = []; this.loot = []; this.markers = []; this.arcs = [];
+    this.texts = []; this.spores = []; this.fogs = []; this.flames = []; this.totems = []; this.portal = []; this.boss = null;
+    input.clear();
+    // The conquest never strands a player below the level that unlocks this stage's orb.
+    if (G.run.lv < this.level + 1) { G.run.xp = Math.max(G.run.xp, XP_AT[this.level]); G.run.lv = this.level + 1; }
+
+    buildBackdrop(this, this.level);
+    for (const t of new Set(L.foes.map((f) => f[0]))) buildFoe(this, t);
+    if (this.level === 3) buildFoe(this, 'scout');
+
+    this.sky = this.add.image(0, 0, 'sky').setOrigin(0).setScrollFactor(0).setDepth(0);
+    const fac = [0.18, 0.4, 0.72];
+    fac.forEach((f, i) => {
+      const n = Math.ceil((L.length * f + 1900) / LAYER_W) + 1;
+      for (let k = 0; k < n; k++) {
+        const im = this.add.image(k * LAYER_W, 0, 'layer' + i).setOrigin(0).setScrollFactor(f, 1).setDepth(1 + i * 1.5);
+        im.setDisplaySize(LAYER_W + 1, WORLD_H);
+      }
+    });
+    const mist = Phaser.Display.Color.HexStringToColor(T.mist).color;
+    for (let i = 0; i < 9; i++) {
+      const o = this.add.image(i * 330, 600 + (i % 3) * 70, 'fog').setScrollFactor(0.55 + (i % 3) * 0.2, 1).setDepth(i % 3 === 2 ? 12.5 : 3.4).setTint(mist).setAlpha(i % 3 === 2 ? 0.4 : 0.8).setScale(1 + (i % 2) * 0.4, 0.8);
+      this.fogs.push({ o, v: 7 + (i % 4) * 5 });
+    }
+
+    L.ground.forEach(([a, b, y], i) => {
+      for (let s = a; s < b; s += 1300) {
+        const e = Math.min(b, s + 1300);
+        this.canvasImage('g' + i + '_' + s, groundCanvas(e - s, WORLD_H - y + 20, T, i * 31 + s + this.level * 7, s === a, e === b), s - PAD, y - PAD, 10);
+      }
+    });
+    L.plats.forEach(([x, y, pw], i) => this.canvasImage('p' + i, platformCanvas(pw, T, i * 13 + 5), x - PAD, y - PAD, 9.5));
+    this.decorate();
+
+    const mkEm = (k: string, tex: string, tint: number[], life: number, sp: number, sc: number, g: number, add: boolean, a = 1): void => {
+      this.em[k] = this.add.particles(0, 0, tex, { emitting: false, lifespan: { min: life * 0.5, max: life }, speed: { min: sp * 0.2, max: sp }, scale: { start: sc, end: 0 }, alpha: { start: a, end: 0 }, gravityY: g, tint, rotate: { min: 0, max: 360 }, blendMode: add ? 'ADD' : 'NORMAL', maxAliveParticles: 260 }).setDepth(20);
+    };
+    mkEm('ember', 'soft', [0xffd27a, 0xff8a2a, 0xff4a14], 460, 150, 0.13, -130, true);
+    mkEm('hellfire', 'soft', [0xffb04a, 0xff4a14, 0xd81c0a], 480, 180, 0.13, -130, true);
+    mkEm('seeker', 'soft', [0x9a8aff, 0x7a5aff, 0x3a5aff], 480, 90, 0.1, -40, true, 0.7);
+    mkEm('nova', 'soft', [0xff8a6a, 0xd01a34, 0x7a0a2a], 640, 330, 0.24, -60, true);
+    mkEm('curse', 'soft', [0xd9fff2, 0x64f2c8, 0x2aa688], 480, 150, 0.12, 0, true);
+    mkEm('soul', 'soft', [0xe0c4ff, 0x9a5aff], 700, 130, 0.13, -180, true);
+    mkEm('gold', 'soft', [0xfff0b0, 0xffc04a], 700, 260, 0.13, 160, true);
+    mkEm('stone', 'chunk', [0xffffff, 0xaab4b2, 0x7c8684], 800, 380, 1.1, 1100, false);
+    mkEm('dust', 'soft', [0x8a8474, 0x5c584e], 460, 100, 0.2, -30, false, 0.4);
+    mkEm('leaf', 'leaf', [0xffffff, 0xa8b46a], 800, 170, 1, 380, false);
+
+    const inf = SHEETS.player;
+    const st = this.cp >= 0 ? this.cp : 120;
+    this.p = { ...this.p, x: st, y: this.floorAt(st, 0), vx: 0, vy: 0, face: 1, hp: maxHp(), inv: 1, ground: true, coyote: 0, jumps: 0, buf: 0, shoot: 0, wandT: 0, orbCd: 0, wandCd: 0, hurt: 0, run: 0, safeX: st, safeY: 0, held: false };
+    this.spr = this.add.sprite(st, this.p.y, 'player', 'idle0').setOrigin(inf.ox, inf.oy).setScale(SPRITE_SCALE).setDepth(16);
+    this.handGlow = this.add.image(0, 0, 'soft').setBlendMode('ADD').setDepth(15).setTint(0xff7a2a).setAlpha(0.3).setScale(1.8);
+    this.wandGlow = this.add.image(0, 0, 'soft').setBlendMode('ADD').setDepth(15).setTint(0x64f2c8).setAlpha(0.16).setScale(1.2);
+    this.bars = this.add.graphics().setDepth(21);
+    this.bolts = this.add.graphics().setDepth(21).setBlendMode('ADD');
+
+    for (const [t, x, y] of L.foes) if (x > this.cp || t === 'boss') this.spawn(t, x, y);
+    for (const [x, y, n] of L.shards) if (x > this.cp) for (let i = 0; i < n; i++) this.drop('shard', x + i * 34, y, 1, true);
+    for (const [x, y] of L.hearts) if (x > this.cp) this.drop('heart', x, y, 1, true);
+
+    for (let i = 0; i < 34; i++) {
+      const k = 0.3 + Math.random() * 0.9;
+      const o = this.add.image(0, 0, 'soft').setScrollFactor(0).setBlendMode('ADD').setTint(T.spore).setScale(0.04 + k * 0.07).setDepth(k > 0.9 ? 22 : 7);
+      this.spores.push({ o, x: Math.random() * 2000, y: Math.random() * WORLD_H, s: Math.random() * 7, k });
+    }
+    this.layout();
+    this.camGo(true);
+    audio.mood(this.level === 3 ? 'boss' : 'forest');
+    ui.levelStart(this.level, this.cp >= 0);
+    this.pushHud();
+    this.cameras.main.fadeIn(450, 0, 0, 0);
+  }
+
+  private canvasImage(key: string, c: HTMLCanvasElement, x: number, y: number, depth: number): void {
+    const k = 'lv_' + key;
+    if (this.textures.exists(k)) this.textures.remove(k);
+    this.textures.addCanvas(k, c);
+    this.add.image(x, y, k).setOrigin(0).setScale(1 / 1.5).setDepth(depth);
+  }
+
+  private decorate(): void {
+    const r = rng(this.level * 91 + 12);
+    const L = this.L;
+    const at = (k: string, x: number, y: number, s: number, d: number): Phaser.GameObjects.Image => this.add.image(x, y, k).setOrigin(0.5, 1).setScale(s * 0.5).setDepth(d).setFlipX(r() > 0.5);
+    const kinds = this.T.stone ? ['rock', 'skull', 'grass', 'banner', 'torch', 'grave', 'torch'] : ['grass', 'grass', 'rock', 'skull', 'shrooms', 'grave', 'grass', 'shrooms'];
+    for (const [a, b, y] of L.ground) {
+      for (let x = a + 40; x < b - 40; x += 70 + r() * 120) {
+        const k = kinds[Math.floor(r() * kinds.length)];
+        if (L.checkpoints.some((c) => Math.abs(c - x) < 70) || Math.abs(L.exit - x) < 150) continue;
+        const s = k === 'banner' ? 1.05 : k === 'skull' ? 0.6 + r() * 0.3 : 0.75 + r() * 0.5;
+        const im = at(k, x, y + 5, s, k === 'grass' && r() > 0.5 ? 17 : 8);
+        if (k === 'banner') im.setFlipX(false);
+        if (k === 'torch') this.flame(x, y - 82 * s + 2, s);
+        if (k === 'shrooms') this.add.image(x, y - 14, 'soft').setBlendMode('ADD').setTint(0x3dffc8).setAlpha(0.22).setScale(1.1).setDepth(8);
+      }
+    }
+    for (const c of L.checkpoints) {
+      const y = this.floorAt(c, 0);
+      this.add.image(c, y + 5, 'totem').setOrigin(0.5, 1).setScale(0.5).setDepth(8.5);
+      const lit = this.add.image(c, y + 5, 'totemLit').setOrigin(0.5, 1).setScale(0.5).setDepth(8.6).setBlendMode('ADD').setAlpha(c <= this.cp ? 1 : 0.12);
+      this.totems.push({ x: c, lit });
+    }
+    if (L.exit > 0) {
+      const y = this.floorAt(L.exit, 0);
+      const a = this.add.image(L.exit, y - 105, 'soft').setBlendMode('ADD').setTint(0x8a4dff).setScale(1.5, 2.9).setDepth(8.2);
+      const b = this.add.image(L.exit, y - 105, 'ring').setBlendMode('ADD').setTint(0xb58aff).setScale(0.2, 0.36).setDepth(8.3);
+      this.portal.push(a, b);
+      this.add.image(L.exit, y + 6, 'gate').setOrigin(0.5, 1).setScale(0.5).setDepth(8.4);
+    }
+  }
+
+  private flame(x: number, y: number, k: number): void {
+    const o = this.add.image(x, y, 'soft').setBlendMode('ADD').setTint(0xff9a3a).setDepth(8.8);
+    const c = this.add.image(x, y - 4, 'soft').setBlendMode('ADD').setTint(0xffe0a0).setDepth(8.9);
+    this.flames.push({ o, x, y, k: k * 2 }, { o: c, x, y, k: k * 0.42 });
+  }
+
+  // ---------- geometry ----------
+  floorAt(x: number, above: number): number {
+    let best = 9999;
+    for (const [a, b, y] of this.L.ground) if (x >= a && x <= b && y >= above) best = Math.min(best, y);
+    for (const [px, py, pw] of this.L.plats) if (above > 0 && x >= px && x <= px + pw && py >= above) best = Math.min(best, py);
+    return best;
+  }
+  private solid(x: number, y: number): boolean {
+    return this.L.ground.some(([a, b, gy]) => x > a && x < b && y > gy + 3);
+  }
+
+  // ---------- spawning ----------
+  spawn(t: FoeType, x: number, y?: number): Foe {
+    const d = FOES[t];
+    let x0 = x - 200;
+    let x1 = x + 200;
+    let gy = y ?? 760;
+    if (t !== 'sprite') {
+      const pl = y !== undefined ? this.L.plats.find((q) => x >= q[0] && x <= q[0] + q[2]) : undefined;
+      if (pl) { x0 = pl[0] + 22; x1 = pl[0] + pl[2] - 22; gy = pl[1]; } else {
+        const g = this.L.ground.find((q) => x >= q[0] && x <= q[1])!;
+        x0 = Math.max(g[0] + 26, x - 620); x1 = Math.min(g[1] - 26, x + 620); gy = g[2];
+        for (const h of this.L.ground) if (h[0] === g[1] && h[2] < g[2]) x1 = g[1] - 34;
+      }
+    }
+    if (t === 'boss') { x0 = 120; x1 = this.L.length - 120; }
+    const inf = SHEETS[t];
+    const spr = this.add.sprite(x, gy, t, 'walk0').setOrigin(inf.ox, inf.oy).setScale(SPRITE_SCALE).setDepth(t === 'boss' ? 13.5 : 14);
+    const hp = Math.round(d.hp * [1.25, 1.5, 1.7, 1][this.level]);
+    const f: Foe = { t, d, spr, x, y: gy, hp, max: hp, dir: -1, st: 'walk', tm: 0, cd: 0.6 + Math.random() * 0.6, stone: 0, cursed: false, flash: 0, x0, x1, ph: Math.random(), home: gy, slow: 0, dead: false, vx: 0, vy: 0, hitDone: false, seen: false, phase: 1, lastAtk: '', blink: 0 };
+    if (t === 'boss') { this.boss = f; f.st = 'intro'; f.tm = 1.6; }
+    this.foes.push(f);
+    return f;
+  }
+
+  drop(kind: Loot['kind'], x: number, y: number, n: number, still = false): void {
+    const spr = this.add.image(x, y, kind).setScale(0.5).setDepth(15.5);
+    if (kind !== 'heart') spr.setBlendMode(kind === 'xp' ? 'ADD' : 'NORMAL');
+    this.loot.push({ kind, spr, x, y, vx: still ? 0 : (Math.random() - 0.5) * 340, vy: still ? 0 : -160 - Math.random() * 260, age: 0, n, still });
+  }
+
+  // ---------- feedback ----------
+  popup(s: string, x: number, y: number, color: string, size = 22): void {
+    let e = this.texts.find((q) => q.t <= 0);
+    if (!e) {
+      if (this.texts.length > 26) e = this.texts.reduce((a, b) => (a.t < b.t ? a : b));
+      else {
+        e = { o: this.add.text(0, 0, '', { fontFamily: '"Pirata One", serif', fontSize: '24px', stroke: '#07060a', strokeThickness: 5 }).setOrigin(0.5).setDepth(30).setResolution(2), t: 0, vy: 0 };
+        this.texts.push(e);
+      }
+    }
+    e.o.setText(s).setColor(color).setFontSize(size).setPosition(x + (Math.random() - 0.5) * 18, y).setVisible(true).setAlpha(1);
+    e.t = size > 26 ? 1.15 : 0.7;
+    e.vy = size > 26 ? -46 : -78;
+  }
+  burst(k: string, x: number, y: number, n: number): void { this.em[k].emitParticleAt(x, y, n); }
+  ring(x: number, y: number, r: number, color: number, ms = 340): void {
+    const o = this.add.image(x, y, 'ring').setBlendMode('ADD').setTint(color).setScale(0.05).setDepth(19);
+    const s = (r / 112) * 0.5;
+    this.tweens.add({ targets: o, scale: s, alpha: 0, duration: ms, ease: 'Cubic.Out', onComplete: () => o.destroy() });
+    const g = this.add.image(x, y, 'soft').setBlendMode('ADD').setTint(color).setScale(r / 58).setDepth(19).setAlpha(0.5);
+    this.tweens.add({ targets: g, alpha: 0, duration: ms * 0.8, onComplete: () => g.destroy() });
+  }
+  shake(ms: number, k: number): void { this.cameras.main.shake(ms, k); }
+
+  // ---------- player actions ----------
+  private aim(): [number, number] {
+    const ox = this.p.x + this.p.face * 26;
+    const oy = this.p.y - 46;
+    let best: Foe | null = null;
+    let score = 1e9;
+    for (const f of this.foes) {
+      if (f.dead) continue;
+      const dx = f.x - ox;
+      const dy = f.y - f.d.h * 0.5 - oy;
+      if (dx * this.p.face < -10 || Math.abs(dx) > 640) continue;
+      const a = Math.abs(Math.atan2(dy, Math.abs(dx)));
+      if (a > 0.85) continue;
+      const s = Math.hypot(dx, dy) + a * 160;
+      if (s < score) { score = s; best = f; }
+    }
+    if (!best) return [this.p.face, 0];
+    const dx = best.x - ox;
+    // aim inside the body so level shots stay level
+    const top = best.y - best.d.h * 0.85;
+    const bot = best.y - best.d.h * 0.2;
+    const ty = Phaser.Math.Clamp(oy, top, bot);
+    const l = Math.hypot(dx, ty - oy) || 1;
+    return Math.abs(dx) < 12 ? [this.p.face, 0] : [dx / l, (ty - oy) / l];
+  }
+
+  private shoot(): void {
+    const p = this.p;
+    const d = ORBS.find((o) => o.id === G.run.orb)!;
+    p.orbCd = d.cd;
+    p.shoot = 0.2;
+    const [ax, ay] = this.aim();
+    const x = p.x + p.face * 26;
+    const y = p.y - 46;
+    const base = Math.atan2(ay, ax);
+    const angs = d.id === 'hellfire' ? [-0.2, 0, 0.2] : d.id === 'seeker' ? [-0.55, 0.45] : [0];
+    for (const a of angs) {
+      const s = d.id === 'nova' ? 1.05 : d.id === 'hellfire' ? 0.5 : 0.62;
+      const halo = this.add.image(x, y, 'soft').setBlendMode('ADD').setTint(d.color).setScale(s * 1.35).setDepth(18);
+      const core = this.add.image(x, y, 'orbCore').setBlendMode('ADD').setTint(d.hot).setScale(s * 0.85).setDepth(18);
+      this.orbs.push({ d, core, halo, x, y, vx: Math.cos(base + a) * d.speed, vy: Math.sin(base + a) * d.speed, life: d.id === 'seeker' ? 1.4 : d.id === 'nova' ? 1.05 : 0.74, dmg: d.dmg * orbMul() });
+    }
+    this.burst(d.id, x, y, d.id === 'seeker' ? 2 : 6);
+    if (d.id === 'nova') p.vx -= p.face * 110;
+    sfx(d.id);
+  }
+
+  private castWand(): void {
+    const p = this.p;
+    p.wandCd = wandCd();
+    p.wandT = 0.28;
+    const [ax, ay] = this.aim();
+    const x = p.x + p.face * 38;
+    const y = p.y - 52;
+    const wave = G.run.wand === 'wave';
+    sfx('wand');
+    this.burst('curse', x, y, 14);
+    const spr = this.add.image(x, y, wave ? 'crescent' : 'soft').setDepth(18).setBlendMode('ADD');
+    if (wave) spr.setScale(0.62 * p.face, 0.62).setPosition(x, y - 6);
+    else spr.setTint(0x7affd8).setScale(1, 0.4).setRotation(Math.atan2(ay, ax));
+    const sp = wave ? 760 : 1050;
+    this.curses.push({ spr, x, y, vx: wave ? p.face * sp : ax * sp, vy: wave ? 0 : ay * sp, life: wave ? 0.72 : 0.75, wave, hit: new Set() });
+  }
+
+  petrify(f: Foe, chained = false): void {
+    if (f.dead) return;
+    const cy = f.y - f.d.h * 0.5;
+    sfx('petrify');
+    this.burst('curse', f.x, cy, 16);
+    this.stop = Math.max(this.stop, 0.05);
+    if (f.t === 'boss') {
+      if (f.st === 'intro' || f.st === 'phase') { this.popup('RESISTED', f.x, f.y - 200, '#b8c0c4', 24); return; }
+      f.slow = 2.6;
+      if (f.st === 'wind') { f.st = 'walk'; f.cd = 0.9; for (const m of this.markers) this.killMarker(m); this.markers = []; }
+      this.burst('stone', f.x, cy, 14);
+      this.popup('STONE STAGGER!', f.x, f.y - 205, '#a9ffe2', 32);
+      this.hurtFoe(f, 34 * orbMul(), 0, 'aoe');
+    } else {
+      G.run.stoned++;
+      f.stone = 5.5;
+      f.cursed = G.run.wand === 'shatter';
+      f.st = 'walk';
+      f.spr.setFrame('stone').clearTint();
+      this.ring(f.x, cy, f.d.h * 0.7, 0x64f2c8, 300);
+      this.popup('PETRIFIED!', f.x, f.y - f.d.h - 18, '#a9ffe2', 28);
+      ui.hint('shatter');
+    }
+    if (G.run.wand === 'chain' && !chained) {
+      const near = this.foes.filter((q) => q !== f && !q.dead && q.stone <= 0 && Math.hypot(q.x - f.x, q.y - f.y) < 460).sort((a, b) => Math.abs(a.x - f.x) - Math.abs(b.x - f.x)).slice(0, 3);
+      let from: Foe = f;
+      for (const q of near) {
+        const pts: [number, number][] = [];
+        for (let i = 0; i <= 8; i++) pts.push([from.x + ((q.x - from.x) * i) / 8 + (i % 8 ? (Math.random() - 0.5) * 30 : 0), from.y - from.d.h / 2 + ((q.y - q.d.h / 2 - from.y + from.d.h / 2) * i) / 8 + (i % 8 ? (Math.random() - 0.5) * 34 : 0)]);
+        this.arcs.push({ pts, t: 0.4 });
+        this.petrify(q, true);
+        from = q;
+      }
+    }
+  }
+
+  hurtFoe(f: Foe, dmg: number, dir: number, src: 'orb' | 'aoe'): void {
+    if (f.dead) return;
+    const top = f.y - f.d.h - 8;
+    if (f.t === 'boss') {
+      if (f.st === 'phase' || f.st === 'intro') { this.popup('GUARDED', f.x, top, '#b8c0c4', 18); return; }
+      if (f.slow > 0) dmg *= 1.5;
+      sfx('bossHit');
+    } else if (f.stone > 0) dmg *= 3;
+    else if (f.t === 'shield' && src === 'orb' && dir === -f.dir) {
+      dmg *= 0.12;
+      sfx('block');
+      this.popup('BLOCKED', f.x, top, '#ffe08a', 20);
+      ui.hint('shield');
+    }
+    f.hp -= dmg;
+    f.flash = 0.08;
+    f.seen = true;
+    this.popup(String(Math.max(1, Math.round(dmg))), f.x, top + 12, f.stone > 0 || f.slow > 0 ? '#c9fff0' : '#ffd08a', f.stone > 0 ? 24 : 18);
+    if (f.stone > 0) this.burst('stone', f.x, f.y - f.d.h * 0.5, 5);
+    if (f.hp > 0) {
+      sfx('hit');
+      if (f.stone <= 0 && f.t !== 'boss' && f.t !== 'golem' && dir) f.x = Phaser.Math.Clamp(f.x + dir * 7, f.x0, f.x1);
+      return;
+    }
+    if (f.t === 'boss') this.bossDies(f);
+    else this.kill(f);
+  }
+
+  private kill(f: Foe): void {
+    f.dead = true;
+    G.run.kills++;
+    const cy = f.y - f.d.h * 0.5;
+    const stone = f.stone > 0;
+    this.stop = Math.max(this.stop, stone ? 0.09 : 0.045);
+    let n = f.d.shards;
+    if (stone) {
+      n += 2 + Math.round(f.d.shards * 0.5);
+      sfx('shatter');
+      this.burst('stone', f.x, cy, 26);
+      this.popup('SHATTER!', f.x, f.y - f.d.h - 24, '#eafff8', 32);
+      this.shake(130, 0.004);
+      if (f.cursed) {
+        this.ring(f.x, cy, 190, 0xb9d8d0, 380);
+        this.burst('stone', f.x, cy, 26);
+        for (const q of this.foes) if (q !== f && !q.dead && Math.hypot(q.x - f.x, q.y - f.y) < 215) this.hurtFoe(q, 46 * orbMul(), 0, 'aoe');
+      }
+    } else {
+      sfx('hit');
+      this.burst('soul', f.x, cy, 14);
+      this.burst(f.t === 'sprite' ? 'leaf' : 'dust', f.x, cy, 10);
+    }
+    for (let i = 0; i < n; i++) this.drop('shard', f.x, cy, 1);
+    for (let i = 0; i < 4; i++) this.drop('xp', f.x, cy, f.d.xp / 4);
+    if (Math.random() < 0.13 || (this.level === 3 && Math.random() < 0.5)) this.drop('heart', f.x, cy, 1);
+    const s = f.spr;
+    if (stone) s.destroy();
+    else this.tweens.add({ targets: s, alpha: 0, angle: -f.dir * 70, y: s.y + 6, duration: 260, onComplete: () => s.destroy() });
+  }
+
+  private bossDies(f: Foe): void {
+    f.dead = true;
+    this.over = 'won';
+    this.slowmo = 1.2;
+    for (const q of this.foes) if (q !== f && !q.dead) this.kill(q);
+    for (const s of this.shots) s.spr.destroy();
+    this.shots = [];
+    for (const m of this.markers) this.killMarker(m);
+    this.markers = [];
+    f.spr.setTexture('boss', 'stone').clearTint();
+    sfx('roar');
+    this.popup('TURNED TO STONE', f.x, f.y - 215, '#a9ffe2', 34);
+    audio.mood('quiet');
+    ui.boss(null);
+    for (let i = 0; i < 6; i++) this.time.delayedCall(300 + i * 230, () => {
+      const x = f.x + (Math.random() - 0.5) * 120;
+      const y = f.y - 30 - Math.random() * 130;
+      sfx('petrify');
+      this.burst('stone', x, y, 10);
+      this.ring(x, y, 60, 0x64f2c8, 260);
+      this.shake(120, 0.004);
+    });
+    this.time.delayedCall(1800, () => {
+      f.spr.setVisible(false);
+      sfx('boom'); sfx('shatter');
+      this.ring(f.x, f.y - 90, 420, 0xffd08a, 700);
+      this.burst('stone', f.x, f.y - 90, 90);
+      this.burst('gold', f.x, f.y - 90, 60);
+      this.shake(600, 0.013);
+      this.cameras.main.flash(420, 255, 225, 180);
+      for (let i = 0; i < 26; i++) this.drop('shard', f.x, f.y - 90, 1);
+    });
+    this.time.delayedCall(4000, () => { this.gather(); sfx('win'); ui.victory(); });
+  }
+
+  hurtPlayer(dmg: number, from: number): void {
+    const p = this.p;
+    if (p.inv > 0 || this.over) return;
+    p.hp -= dmg;
+    p.inv = 1.05;
+    p.hurt = 0.26;
+    p.vx = (p.x < from ? -1 : 1) * 270;
+    p.vy = Math.min(p.vy, -250);
+    this.stop = 0.06;
+    sfx('hurt');
+    this.shake(170, 0.007);
+    this.popup('-' + dmg, p.x, p.y - 118, '#ff7a7a', 24);
+    ui.hurt();
+    if (p.hp <= 0) this.die();
+  }
+
+  private die(): void {
+    this.p.hp = 0;
+    this.over = 'dead';
+    sfx('die');
+    audio.mood('quiet');
+    this.burst('soul', this.p.x, this.p.y - 50, 40);
+    this.spr.setVisible(false);
+    save();
+    this.time.delayedCall(900, () => ui.defeat());
+  }
+
+  gather(): void {
+    let xp = 0;
+    for (const l of this.loot) {
+      if (l.kind === 'shard' && !l.still) G.run.shards += l.n;
+      if (l.kind === 'xp') xp += l.n;
+      l.spr.destroy();
+    }
+    this.loot = [];
+    if (xp) addXp(xp);
+  }
+
+  private gainXp(n: number): void {
+    const up = addXp(n);
+    if (!up) return;
+    const p = this.p;
+    p.hp = Math.min(maxHp(), p.hp + 35);
+    sfx('level');
+    this.popup('LEVEL UP!', p.x, p.y - 140, '#ffe28a', 40);
+    this.ring(p.x, p.y - 50, 190, 0xffc04a, 560);
+    this.burst('gold', p.x, p.y - 50, 36);
+    const o = ORBS.find((q) => q.lv === G.run.lv);
+    if (o) { G.run.orb = o.id; ui.orbUnlocked(o); }
+    save();
+  }
+
+  // ---------- main loop ----------
+  update(_t: number, ms: number): void {
+    const dt = Math.min(0.05, ms / 1000);
+    if (!this.paused) {
+      this.acc += dt;
+      while (this.acc >= 1 / 60) { this.acc -= 1 / 60; this.step(1 / 60); }
+    }
+    this.camGo(false);
+    this.pushHud();
+  }
+
+  step(real: number): void {
+    let dt = real;
+    this.clock += dt;
+    if (this.slowmo > 0) { this.slowmo -= dt; dt *= 0.3; }
+    if (this.stop > 0) this.stop -= real;
+    else {
+      G.run.time += dt;
+      if (this.over !== 'dead') this.stepPlayer(dt);
+      for (const f of this.foes) if (!f.dead) this.stepFoe(f, dt);
+      this.foes = this.foes.filter((f) => !f.dead);
+      this.stepOrbs(dt);
+      this.stepCurses(dt);
+      this.stepShots(dt);
+      this.stepMarkers(dt);
+      this.stepLoot(dt);
+    }
+    this.stepFx(real);
+  }
+
+  private stepPlayer(dt: number): void {
+    const p = this.p;
+    const live = !this.over;
+    const l = live && input.held('left');
+    const r = live && input.held('right');
+    const want = p.hurt > 0 ? p.vx : (r ? 1 : 0) * 285 - (l ? 1 : 0) * 285;
+    p.vx += (want - p.vx) * Math.min(1, dt * (p.ground ? 15 : 9));
+    if (l !== r && p.hurt <= 0) p.face = r ? 1 : -1;
+    p.inv -= dt; p.hurt -= dt; p.shoot -= dt; p.wandT -= dt; p.orbCd -= dt; p.wandCd -= dt; p.coyote -= dt; p.buf -= dt;
+    if (p.ground) { p.coyote = 0.1; p.jumps = 0; }
+    if (live && input.takeJump()) p.buf = 0.13;
+    if (p.buf > 0 && (p.coyote > 0 || p.jumps < 1)) {
+      const dbl = p.coyote <= 0;
+      if (dbl) { p.jumps++; this.burst('soul', p.x, p.y, 10); } else this.burst('dust', p.x, p.y, 6);
+      p.vy = dbl ? -690 : -800;
+      p.coyote = 0; p.buf = 0; p.ground = false; p.held = true;
+      sfx('jump');
+    }
+    if (p.held && !input.held('jump') && p.vy < -260) p.vy = -260;
+    if (p.vy > -200) p.held = false;
+    p.vy = Math.min(1050, p.vy + 2000 * dt);
+
+    const oldY = p.y;
+    p.x += p.vx * dt;
+    p.x = Phaser.Math.Clamp(p.x, 30, this.L.length - 30);
+    for (const [a, b, y] of this.L.ground) {
+      if (oldY > y + 2 && p.x + 17 > a && p.x - 17 < b) {
+        // step up small ledges only when moving into them from below; otherwise a wall
+        if (p.x < (a + b) / 2) p.x = a - 17;
+        else p.x = b + 17;
+        p.vx = 0;
+      }
+    }
+    p.y += p.vy * dt;
+    p.ground = false;
+    if (p.vy >= 0) {
+      let top = 9999;
+      for (const [a, b, y] of this.L.ground) if (p.x + 15 > a && p.x - 15 < b && oldY <= y + 2 && p.y >= y) top = Math.min(top, y);
+      for (const [a, y, w] of this.L.plats) if (p.x + 13 > a && p.x - 13 < a + w && oldY <= y + 2 && p.y >= y) top = Math.min(top, y);
+      if (top < 9999) {
+        if (p.vy > 560) this.burst('dust', p.x, top, 6);
+        p.y = top; p.vy = 0; p.ground = true;
+        for (const [a, b, y] of this.L.ground) if (y === top && p.x > a + 45 && p.x < b - 45) { p.safeX = p.x; p.safeY = y; }
+      }
+    }
+    if (p.y > WORLD_H + 90) {
+      p.x = p.safeX; p.y = p.safeY || this.floorAt(p.safeX, 0); p.vx = 0; p.vy = 0;
+      p.inv = 0;
+      this.hurtPlayer(12, p.x);
+      p.vx = 0; p.vy = 0; p.hurt = 0;
+      p.inv = 1.8;
+    }
+    if (!live) return;
+    if (input.held('fire') && p.orbCd <= 0 && p.hurt <= 0) this.shoot();
+    if (input.held('wand') && p.wandCd <= 0 && p.hurt <= 0) this.castWand();
+
+    for (const t of this.totems) if (t.x > this.cp && Math.abs(p.x - t.x) < 55) {
+      this.cp = t.x;
+      t.lit.setAlpha(1);
+      p.hp = Math.min(maxHp(), p.hp + 40);
+      sfx('checkpoint');
+      this.popup('CHECKPOINT', t.x, p.y - 150, '#cdb0ff', 32);
+      this.burst('soul', t.x, p.y - 60, 26);
+      save();
+    }
+    if (this.L.exit > 0 && Math.abs(p.x - this.L.exit) < 34 && p.ground) {
+      this.over = 'won';
+      this.gather();
+      sfx('gate');
+      audio.mood('quiet');
+      this.burst('soul', p.x, p.y - 60, 40);
+      this.cameras.main.fadeOut(650, 8, 3, 16);
+      this.time.delayedCall(750, () => ui.levelDone(this.level));
+    }
+  }
+
+  private near(x: number, y: number, r: number): boolean {
+    const p = this.p;
+    return Math.abs(x - p.x) < r + 16 && y > p.y - 88 - r && y < p.y + r;
+  }
+
+  fire(kind: ShotKind, x: number, y: number, vx: number, vy: number, dmg: number, life: number, g = 0): void {
+    const tex = { spore: 'spore', flame: 'orbCore', crystal: 'crystal', shock: 'wave', acorn: 'acorn' }[kind];
+    const spr = this.add.image(x, y, tex).setDepth(17).setScale(0.5);
+    if (kind === 'flame') spr.setTint(0xffc04a).setBlendMode('ADD').setScale(0.95);
+    if (kind === 'spore') spr.setScale(0.9);
+    if (kind === 'crystal') spr.setScale(0.62);
+    if (kind === 'shock') spr.setOrigin(0.5, 1).setFlipX(vx < 0).setScale(0.6);
+    this.shots.push({ kind, spr, x, y, vx, vy, g, r: kind === 'shock' ? 20 : 9, dmg, life, floor: y });
+  }
+
+  mark(x: number, delay: number, dmg: number): void {
+    const spr = this.add.image(x, 762, 'soft').setTint(0xff2a2a).setBlendMode('ADD').setScale(1.3, 0.3).setDepth(17).setAlpha(0);
+    const nut = this.add.image(x, -80, 'acorn').setScale(0.95).setDepth(17).setVisible(false);
+    this.markers.push({ x, tm: delay, spr, nut, dmg });
+  }
+  private killMarker(m: Marker): void { m.spr.destroy(); m.nut.destroy(); }
+
+  private stepMarkers(dt: number): void {
+    for (const m of this.markers) {
+      m.tm -= dt;
+      m.spr.setAlpha(m.tm > 1.1 ? 0 : 0.55 + Math.sin(this.clock * 26) * 0.35);
+      if (m.tm < 0.5) m.nut.setVisible(true).setPosition(m.x, 752 - (m.tm / 0.5) * 760).setRotation(m.tm * 9);
+      if (m.tm <= 0) {
+        this.burst('gold', m.x, 750, 12);
+        this.burst('dust', m.x, 755, 8);
+        this.ring(m.x, 745, 70, 0xffa04a, 260);
+        sfx('hit');
+        if (Math.abs(this.p.x - m.x) < 56 && this.p.y > 670) this.hurtPlayer(m.dmg, m.x);
+        this.killMarker(m);
+      }
+    }
+    this.markers = this.markers.filter((m) => m.tm > 0);
+  }
+
+  private stepFoe(f: Foe, dt: number): void {
+    const p = this.p;
+    f.flash -= dt;
+    if (f.t === 'boss') { stepBoss(this, f, dt); this.paint(f); return; }
+    if (Math.abs(p.x - f.x) > 1300) return;
+    if (f.stone > 0) {
+      f.stone -= dt;
+      f.spr.setPosition(f.x + (f.stone < 1 ? Math.sin(this.clock * 60) * 1.8 : 0), f.y);
+      if (f.stone <= 0) { this.burst('stone', f.x, f.y - f.d.h / 2, 8); f.cursed = false; f.cd = 0.6; } else {
+        if (f.flash > 0) f.spr.setTintFill(0xffffff);
+        else f.spr.clearTint();
+        return;
+      }
+    }
+    const dx = p.x - f.x;
+    const ax = Math.abs(dx);
+    const dy = p.y - f.y;
+    const alive = !this.over;
+    const sees = alive && ax < (f.seen ? 900 : 620) && Math.abs(dy) < 330;
+    if (sees) f.seen = true;
+    f.cd -= dt;
+    f.tm -= dt;
+    f.blink -= dt;
+    const D = f.d;
+    let mv = 0;
+    if (f.st === 'walk') {
+      if (sees) {
+        f.dir = dx < 0 ? -1 : 1;
+        const ranged = f.t === 'archer' || f.t === 'warden' || f.t === 'mage';
+        if (f.t === 'sprite') mv = ax > 190 ? 1 : 0;
+        else if (ranged) mv = ax < 190 ? -1 : ax > D.range * 0.8 ? 1 : 0;
+        else mv = ax > D.range * 0.62 ? 1 : 0;
+        const onLine = f.t === 'sprite' || ranged || Math.abs(dy) < 130;
+        if (f.cd <= 0 && ax < D.range && onLine) { f.st = 'wind'; f.tm = D.wind; f.hitDone = false; if (f.t === 'golem' || f.t === 'guard') sfx('warn'); }
+        if (f.t === 'mage' && ax < 130 && f.blink <= 0) {
+          f.blink = 4;
+          this.burst('seeker', f.x, f.y - 45, 16);
+          const to = f.x - f.dir * 250;
+          f.x = Phaser.Math.Clamp(to < f.x0 || to > f.x1 ? f.x + f.dir * 280 : to, f.x0, f.x1);
+          this.burst('seeker', f.x, f.y - 45, 16);
+          f.cd = 0.4;
+        }
+      } else {
+        mv = 0.45;
+        if (f.x <= f.x0 + 4) f.dir = 1;
+        if (f.x >= f.x1 - 4) f.dir = -1;
+        if (Math.random() < dt * 0.25) f.dir *= -1;
+      }
+      if (f.t === 'sprite') {
+        const hy = f.home + Math.sin(this.clock * 2.2 + f.ph * 9) * 26;
+        f.y += (hy - f.y) * dt * 3;
+        if (sees) f.x += f.dir * mv * D.speed * dt;
+        else f.x = Phaser.Math.Clamp(f.x + f.dir * mv * D.speed * dt, f.x0, f.x1);
+      } else f.x = Phaser.Math.Clamp(f.x + f.dir * mv * D.speed * dt, f.x0, f.x1);
+      f.ph = (f.ph + dt * (f.t === 'sprite' ? 4 : Math.abs(mv) * 1.7 * (D.speed / 80) + (mv ? 0.2 : 0))) % 1;
+    } else if (f.st === 'wind') {
+      if (f.t === 'sprite') f.ph = (f.ph + dt * 7) % 1;
+      if (f.tm <= 0) { f.st = 'hit'; f.tm = 0.3; this.strike(f, dx, dy); }
+    } else if (f.st === 'hit') {
+      if (f.vx || f.vy) {
+        f.x = f.t === 'sprite' ? f.x + f.vx * dt : Phaser.Math.Clamp(f.x + f.vx * dt, f.x0, f.x1);
+        f.y += f.vy * dt;
+        if (f.t === 'sprite') f.y = Math.min(f.y, this.floorAt(f.x, 1) - 4);
+        if (!f.hitDone && ax < D.w * 0.5 + (f.t === 'guard' ? 52 : 34) && Math.abs(dy) < 74 && dx * f.dir > -20) { f.hitDone = true; this.hurtPlayer(D.dmg, f.x); }
+      }
+      if (f.tm <= 0) { f.st = 'walk'; f.cd = D.cd * (0.85 + Math.random() * 0.4); f.vx = 0; f.vy = 0; }
+    }
+    if (alive && ax < D.w * 0.42 + 12 && p.y > f.y - D.h * 0.8 && p.y - 80 < f.y) this.hurtPlayer(Math.round(D.dmg * 0.6), f.x);
+    this.paint(f);
+  }
+
+  private strike(f: Foe, dx: number, dy: number): void {
+    const D = f.d;
+    const hx = f.x + f.dir * 26;
+    const hy = f.y - D.h * 0.55;
+    const l = Math.hypot(dx, dy) || 1;
+    switch (f.t) {
+      case 'scout': f.vx = f.dir * 330; f.tm = 0.26; break;
+      case 'shield': f.vx = f.dir * 260; f.tm = 0.28; break;
+      case 'guard': f.vx = f.dir * 560; f.tm = 0.46; this.burst('dust', f.x, f.y, 8); break;
+      case 'sprite': f.vx = (dx / l) * 420; f.vy = ((dy - 30) / l) * 420; f.tm = 0.7; break;
+      case 'golem':
+        sfx('slam');
+        this.shake(180, 0.006);
+        this.burst('dust', f.x + f.dir * 40, f.y, 16);
+        this.fire('shock', f.x + f.dir * 48, f.y + 2, f.dir * 300, 0, D.dmg, 0.8);
+        this.fire('shock', f.x - f.dir * 48, f.y + 2, -f.dir * 300, 0, D.dmg, 0.5);
+        f.tm = 0.5;
+        break;
+      case 'archer': {
+        const t = Phaser.Math.Clamp(Math.abs(dx) / 430, 0.45, 1.25);
+        this.fire('spore', hx, hy, dx / t, (dy + 5) / t - 0.5 * 720 * t, D.dmg, 2.6, 720);
+        break;
+      }
+      case 'warden': this.fire('flame', hx + f.dir * 8, f.y - 62, (dx / l) * 310, ((dy + 14) / l) * 310, D.dmg, 2.4); break;
+      case 'mage': for (const a of [-0.2, 0, 0.2]) {
+        const b = Math.atan2(dy + 40, dx) + a;
+        this.fire('crystal', hx, f.y - 76, Math.cos(b) * 350, Math.sin(b) * 350, D.dmg, 1.9);
+        }
+        sfx('seeker');
+        break;
+    }
+  }
+
+  private paint(f: Foe): void {
+    const s = f.spr;
+    const hov = f.t === 'mage' ? 6 + Math.sin(this.clock * 3 + f.ph) * 4 : 0;
+    s.setPosition(f.x, f.y - hov);
+    s.setFlipX(f.dir < 0);
+    const inf = SHEETS[f.t];
+    s.setOrigin(f.dir < 0 ? 1 - inf.ox : inf.ox, inf.oy);
+    if (f.t !== 'boss') s.setFrame(f.st === 'walk' ? 'walk' + Math.floor(f.ph * 6) : f.st);
+    if (f.flash > 0) s.setTintFill(0xffffff);
+    else if (f.st === 'wind' && Math.sin(this.clock * 34) > 0) s.setTint(0xffa08a);
+    else if (f.slow > 0) s.setTint(0x9fb8b0);
+    else s.clearTint();
+  }
+
+  private endOrb(o: Orb, foe: Foe | null): void {
+    o.life = 0;
+    const k = o.d.id;
+    if (k === 'nova') {
+      sfx('boom');
+      this.shake(200, 0.007);
+      this.ring(o.x, o.y, 165, 0xff2a3a, 420);
+      this.burst('nova', o.x, o.y, 34);
+      for (const f of this.foes) if (!f.dead && Math.abs(f.x - o.x) < 150 + f.d.w * 0.4 && Math.abs(f.y - f.d.h / 2 - o.y) < 130 + f.d.h * 0.4) this.hurtFoe(f, o.dmg * (f === foe ? 1 : 0.8), Math.sign(o.vx), 'aoe');
+    } else {
+      this.burst(k, o.x, o.y, 10);
+      if (foe) this.hurtFoe(foe, o.dmg, Math.sign(o.vx), 'orb');
+    }
+  }
+
+  private stepOrbs(dt: number): void {
+    for (const o of this.orbs) {
+      if (o.d.id === 'seeker') {
+        let t: Foe | null = null;
+        let best = 720;
+        for (const f of this.foes) {
+          const q = Math.hypot(f.x - o.x, f.y - f.d.h / 2 - o.y);
+          if (!f.dead && q < best) { best = q; t = f; }
+        }
+        if (t) {
+          const want = Math.atan2(t.y - t.d.h / 2 - o.y, t.x - o.x);
+          const a = Phaser.Math.Angle.RotateTo(Math.atan2(o.vy, o.vx), want, 8.5 * dt);
+          o.vx = Math.cos(a) * o.d.speed;
+          o.vy = Math.sin(a) * o.d.speed;
+        }
+      }
+      o.x += o.vx * dt;
+      o.y += o.vy * dt;
+      o.life -= dt;
+      if (Math.random() < (o.d.id === 'nova' ? 0.9 : 0.55)) this.burst(o.d.id, o.x, o.y, 1);
+      const w = 1 + Math.sin(this.clock * 40) * 0.12;
+      o.core.setPosition(o.x, o.y);
+      o.halo.setPosition(o.x, o.y).setAlpha((o.d.id === 'seeker' ? 0.5 : 0.75) * w);
+      const rad = o.d.id === 'nova' ? 18 : 10;
+      for (const f of this.foes) {
+        if (f.dead) continue;
+        if (Math.abs(f.x - o.x) < f.d.w / 2 + rad && o.y > f.y - f.d.h - rad && o.y < f.y + rad) { this.endOrb(o, f); break; }
+      }
+      if (o.life > 0 && this.solid(o.x, o.y)) this.endOrb(o, null);
+      else if (o.life <= 0 && o.life > -1 && o.d.id === 'nova' && o.core.active && o.life + dt > 0 && !this.solid(o.x, o.y)) this.burst('nova', o.x, o.y, 6);
+      if (o.life <= 0) { o.core.destroy(); o.halo.destroy(); }
+    }
+    this.orbs = this.orbs.filter((o) => o.life > 0);
+  }
+
+  private stepCurses(dt: number): void {
+    for (const c of this.curses) {
+      c.x += c.vx * dt;
+      c.y += c.vy * dt;
+      c.life -= dt;
+      c.spr.setPosition(c.x, c.y - (c.wave ? 6 : 0));
+      if (c.wave) c.spr.setAlpha(Math.min(1, c.life * 4)).setScale((0.62 + (0.72 - c.life) * 0.75) * Math.sign(c.vx), 0.62 + (0.72 - c.life) * 0.75);
+      this.burst('curse', c.x, c.y + (c.wave ? (Math.random() - 0.5) * 120 : 0), 1);
+      const rx = c.wave ? 24 : 12;
+      const ry = c.wave ? 92 : 14;
+      for (const f of this.foes) {
+        if (f.dead || c.hit.has(f)) continue;
+        if (Math.abs(f.x - c.x) < f.d.w / 2 + rx && c.y + ry > f.y - f.d.h && c.y - ry < f.y) {
+          if (f.stone > 0) { if (!c.wave) continue; c.hit.add(f); continue; }
+          c.hit.add(f);
+          this.petrify(f);
+          if (!c.wave) { c.life = 0; break; }
+        }
+      }
+      if (!c.wave && this.solid(c.x, c.y)) { this.burst('curse', c.x, c.y, 10); c.life = 0; }
+      if (c.life <= 0) c.spr.destroy();
+    }
+    this.curses = this.curses.filter((c) => c.life > 0);
+  }
+
+  private stepShots(dt: number): void {
+    for (const s of this.shots) {
+      s.vy += s.g * dt;
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.life -= dt;
+      if (s.kind === 'shock') {
+        s.spr.setAlpha(Math.min(1, s.life * 3)).setScale(0.6, 0.6 + Math.sin(this.clock * 30) * 0.08);
+        if (Math.random() < 0.4) this.burst('dust', s.x, s.y - 4, 1);
+        if (Math.abs(s.x - this.p.x) < 34 && this.p.y > s.y - 26 && this.p.y < s.y + 40) this.hurtPlayer(s.dmg, s.x);
+        if (this.floorAt(s.x, s.floor - 6) > s.floor + 8) s.life = 0;
+      } else {
+        if (s.kind === 'crystal' || s.kind === 'spore') s.spr.setRotation(Math.atan2(s.vy, s.vx));
+        if (s.kind === 'flame' && Math.random() < 0.5) this.burst('ember', s.x, s.y, 1);
+        if (this.near(s.x, s.y, s.r)) { this.hurtPlayer(s.dmg, s.x); s.life = 0; }
+        if (this.solid(s.x, s.y)) { this.burst(s.kind === 'crystal' ? 'seeker' : s.kind === 'flame' ? 'ember' : 'leaf', s.x, s.y, 7); s.life = 0; }
+      }
+      s.spr.setPosition(s.x, s.y);
+      if (s.life <= 0) s.spr.destroy();
+    }
+    this.shots = this.shots.filter((s) => s.life > 0);
+  }
+
+  private stepLoot(dt: number): void {
+    const p = this.p;
+    for (const l of this.loot) {
+      l.age += dt;
+      const dx = p.x - l.x;
+      const dy = p.y - 45 - l.y;
+      const d = Math.hypot(dx, dy);
+      if (l.kind === 'heart') {
+        if (!l.still) {
+          l.vy += 900 * dt;
+          l.x += l.vx * dt * 0.4;
+          l.y += l.vy * dt;
+          const g = this.floorAt(l.x, Math.min(l.y - 8, 758)) - 12;
+          if (l.y > g && g < 2000) { l.y = g; l.vy = 0; l.vx = 0; }
+        }
+        if (d < 52 && p.hp < maxHp() && !this.over) {
+          p.hp = Math.min(maxHp(), p.hp + 30);
+          this.popup('+30', p.x, p.y - 120, '#8affa8', 26);
+          sfx('heal');
+          l.n = 0;
+        }
+      } else if (l.still) {
+        if (d < 62) l.n = -1;
+      } else if (l.age < 0.42) {
+        l.vy += 900 * dt;
+        l.x += l.vx * dt;
+        l.y += l.vy * dt;
+      } else if (this.over !== 'dead') {
+        const v = 380 + l.age * 420;
+        l.x += (dx / (d || 1)) * v * dt;
+        l.y += (dy / (d || 1)) * v * dt;
+        if (d < 26) l.n = -Math.abs(l.n);
+      }
+      if (l.kind === 'shard' && l.n < 0) { G.run.shards += 1; sfx('shard'); this.burst('seeker', l.x, l.y, 3); }
+      if (l.kind === 'xp' && l.n < 0) this.gainXp(-l.n);
+      l.spr.setPosition(l.x, l.y + (l.still ? Math.sin(this.clock * 3 + l.x * 0.02) * 5 : 0));
+      if (l.n <= 0) l.spr.destroy();
+    }
+    this.loot = this.loot.filter((l) => l.n > 0);
+  }
+
+  private stepFx(dt: number): void {
+    const p = this.p;
+    const c = this.clock;
+    // player sprite
+    let fr: string;
+    const suf = p.wandT > 0 ? 'W' : p.shoot > 0 ? 'C' : '';
+    if (p.hurt > 0) fr = 'hurt';
+    else if (!p.ground) fr = 'jump' + suf;
+    else if (Math.abs(p.vx) > 40) {
+      p.run = (p.run + (Math.abs(p.vx) / 285) * dt * 1.9) % 1;
+      fr = 'run' + Math.floor(p.run * 8) + suf;
+    } else fr = suf ? 'idle' + suf : 'idle' + (Math.floor(c * 5) % 4);
+    const inf = SHEETS.player;
+    this.spr.setFrame(fr).setPosition(p.x, p.y).setFlipX(p.face < 0).setOrigin(p.face < 0 ? 1 - inf.ox : inf.ox, inf.oy);
+    this.spr.setAlpha(p.inv > 0 && this.clock > 1 && Math.sin(c * 42) > 0.1 && !this.over ? 0.35 : 1);
+    if (this.over === 'won' && this.L.exit > 0) this.spr.setAlpha(Math.max(0, this.spr.alpha - 0.5));
+    const od = ORBS.find((o) => o.id === G.run.orb)!;
+    const show = this.over !== 'dead';
+    this.handGlow.setVisible(show).setPosition(p.x + p.face * (suf === 'C' ? 26 : 12), p.y - 34).setTint(od.color).setAlpha(0.24 + Math.sin(c * 9) * 0.05 + (p.shoot > 0 ? 0.35 : 0));
+    this.wandGlow.setVisible(show).setPosition(p.x + p.face * 38, p.y - 62).setAlpha(p.wandT > 0 ? 0.6 : p.wandCd <= 0 ? 0.24 : 0.06);
+    if (show && p.wandCd <= 0 && Math.random() < 0.1) this.burst('curse', p.x + p.face * 38, p.y - 64, 1);
+
+    // health bars
+    const g = this.bars.clear();
+    for (const f of this.foes) {
+      if (f.t === 'boss' || f.hp >= f.max) continue;
+      const w = Math.max(44, f.d.w);
+      const y = f.y - f.d.h - 14;
+      g.fillStyle(0x05060a, 0.85).fillRect(f.x - w / 2 - 1.5, y - 1.5, w + 3, 8);
+      g.fillStyle(f.stone > 0 ? 0xb9c8c4 : 0xd84a3a, 1).fillRect(f.x - w / 2, y, w * Math.max(0, f.hp / f.max), 5);
+      if (f.stone > 0) g.fillStyle(0x64f2c8, 1).fillRect(f.x - w / 2, y + 7, w * (f.stone / 5.5), 2.4);
+    }
+    const b = this.bolts.clear();
+    for (const a of this.arcs) {
+      a.t -= dt;
+      for (const [lw, col] of [[9, 0x1f8a70], [3, 0xc9fff0]]) {
+        b.lineStyle(lw, col, Math.max(0, a.t * 2.5));
+        b.beginPath();
+        a.pts.forEach((q, i) => (i ? b.lineTo(q[0], q[1]) : b.moveTo(q[0], q[1])));
+        b.strokePath();
+      }
+    }
+    this.arcs = this.arcs.filter((a) => a.t > 0);
+    for (const t of this.texts) if (t.t > 0) {
+      t.t -= dt;
+      t.o.y += t.vy * dt;
+      t.vy *= 0.95;
+      t.o.setAlpha(Math.min(1, t.t * 3.4));
+      if (t.t <= 0) t.o.setVisible(false);
+    }
+    for (const s of this.spores) {
+      s.x -= (5 + s.k * 9) * dt;
+      s.y -= (6 + s.k * 11) * dt * (this.level === 3 ? 4 : 1);
+      const W = this.view.w + 60;
+      const x = (((s.x - this.sx * s.k * 0.7) % W) + W) % W - 30;
+      const y = ((s.y % this.view.h) + this.view.h) % this.view.h;
+      s.o.setPosition(x + Math.sin(c + s.s) * 14, y).setAlpha(0.35 + Math.sin(c * 1.7 + s.s) * 0.35);
+    }
+    for (const f of this.fogs) {
+      f.o.x -= f.v * dt;
+      const left = f.o.x - this.sx * f.o.scrollFactorX;
+      if (left < -520) f.o.x += this.view.w + 1040;
+      if (left > this.view.w + 540) f.o.x -= this.view.w + 1040;
+    }
+    for (const f of this.flames) {
+      const n = Math.sin(c * 13 + f.x) * 0.1 + Math.sin(c * 23 + f.x * 2) * 0.07;
+      f.o.setScale(f.k * (1 + n), f.k * (1.15 - n)).setAlpha(f.k > 1 ? 0.42 + n : 0.95);
+    }
+    if (this.portal.length) {
+      this.portal[0].setAlpha(0.6 + Math.sin(c * 2) * 0.2);
+      this.portal[1].setScale(0.2 + Math.sin(c * 2.6) * 0.02, 0.36 + Math.cos(c * 2.1) * 0.02);
+      if (Math.abs(this.L.exit - p.x) < 1000 && Math.random() < 0.25) this.burst('soul', this.L.exit + (Math.random() - 0.5) * 60, this.floorAt(this.L.exit, 0) - 20, 1);
+    }
+  }
+
+  // ---------- camera ----------
+  layout(): void {
+    const { w, h, dpr, panel } = Play.dims;
+    const H = h - panel;
+    const asp = w / H;
+    const vh = asp < 1 ? 900 : h < 520 ? 540 : 720;
+    this.view.h = asp > 2.5 ? w / 2.5 / (H / vh) : vh;
+    const z = (H * dpr) / this.view.h;
+    this.view.w = (w * dpr) / z;
+    const cam = this.cameras.main;
+    cam.setViewport(0, 0, w * dpr, H * dpr);
+    cam.setOrigin(0, 0);
+    cam.setZoom(z);
+    cam.setBackgroundColor('#05070b');
+    this.sky.setDisplaySize(this.view.w + 2, this.view.h + 2);
+  }
+
+  private camGo(snap: boolean): void {
+    const p = this.p;
+    const { w, h } = this.view;
+    let tx = p.x - w / 2 + p.face * Math.min(110, w * 0.12);
+    if (this.boss && !this.boss.dead && w > 900) tx = (p.x * 0.62 + this.boss.x * 0.38) - w / 2;
+    tx = w > this.L.length ? (this.L.length - w) / 2 : Phaser.Math.Clamp(tx, 0, this.L.length - w);
+    const ty = Phaser.Math.Clamp(p.y - h * 0.68, 0, WORLD_H - h);
+    const k = snap ? 1 : 0.085;
+    this.sx += (tx - this.sx) * k;
+    this.sy += (ty - this.sy) * (snap ? 1 : 0.07);
+    this.cameras.main.setScroll(this.sx, this.sy);
+  }
+
+  private pushHud(): void {
+    const p = this.p;
+    ui.hud({ hp: p.hp, max: maxHp(), wand: Phaser.Math.Clamp(p.wandCd / wandCd(), 0, 1), orb: Phaser.Math.Clamp(p.orbCd / 0.88, 0, 1), prog: this.L.exit > 0 ? p.x / this.L.exit : -1 });
+    if (this.boss && !this.boss.dead) ui.boss({ hp: this.boss.hp / this.boss.max, phase: this.boss.phase, slow: this.boss.slow > 0 });
+  }
+}

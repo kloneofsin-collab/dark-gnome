@@ -1,0 +1,20 @@
+// Folds dist/ into one HTML file that opens on a phone with no server.
+const fs = require('fs');
+const path = require('path');
+const d = path.join(__dirname, '..', 'dist');
+const b64 = (f, m) => 'data:' + m + ';base64,' + fs.readFileSync(f).toString('base64');
+let h = fs.readFileSync(path.join(d, 'index.html'), 'utf8');
+const js = h.match(/src="\.\/(assets\/[^"]+\.js)"/)[1];
+const css = h.match(/href="\.\/(assets\/[^"]+\.css)"/)[1];
+let c = fs.readFileSync(path.join(d, css), 'utf8');
+c = c.replace(/,\s*url\([^)]*\.woff\)\s*format\("?woff"?\)/g, '').replace(/url\((?:\.\/)?([^)]+\.woff2)\)/g, (_, f) => 'url(' + b64(path.join(d, 'assets', path.basename(f)), 'font/woff2') + ')');
+let j = fs.readFileSync(path.join(d, js), 'utf8').replace(/<\/script/g, '<\\/script');
+const n = j.split('dark-gnome-art.jpg').length - 1;
+const art = b64(path.join(d, 'dark-gnome-art.jpg'), 'image/jpeg');
+j = j.replace(/(["'`])\.\/dark-gnome-art\.jpg\1/, () => JSON.stringify(art)).replace(/(["'`])\.\/\1\s*\+\s*(["'`])dark-gnome-art\.jpg\2/, () => JSON.stringify(art));
+if (n !== 1 || j.includes('dark-gnome-art.jpg')) throw new Error('art reference not inlined');
+h = h.replace(/<script type="module"[^>]*><\/script>/, '').replace(/<link rel="stylesheet"[^>]*>/, () => '<style>' + c + '</style>').replace('</body>', () => '<script type="module">' + j + '<\/script>\n</body>');
+const o = path.join(__dirname, '..', 'release');
+fs.mkdirSync(o, { recursive: true });
+fs.writeFileSync(path.join(o, 'dark-gnome.html'), h);
+console.log('release/dark-gnome.html', (h.length / 1e6).toFixed(2) + ' MB');
