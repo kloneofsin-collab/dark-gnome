@@ -391,14 +391,25 @@ export function groundCanvas(w: number, d: number, T: Theme, seed: number, endL 
 }
 
 export function platformCanvas(w: number, T: Theme, seed: number): HTMLCanvasElement {
-  const { c, x } = mk(w + PAD * 2, 70 + PAD, 1.5);
+  const { c, x } = mk(w + PAD * 2, 110 + PAD, 1.5);
   const r = rng(seed);
   x.translate(PAD, PAD);
-  if (T.stone) {
-    for (const px of [16, w - 28]) poly(x, [[px, 18], [px + 12, 18], [px + 10, 44], [px + 2, 44]], '#2a1d16');
-    poly(x, [[0, 0], [w, 0], [w - 3, 22], [3, 22]], vgrad(x, 0, 22, mix(T.soil, '#c3c8dc', 0.45), mix(T.soil, '#000000', 0.45)));
-    for (let px = 38; px < w - 10; px += 40) line(x, [[px, 1], [px, 21]], rgba('#000000', 0.45), 1.6);
-    line(x, [[1, 1], [w - 1, 1]], rgba('#e6ecff', 0.5), 1.8);
+  const kind = seed % 3;
+  if (kind === 1) {
+    // gnarled root pushing out of the bank, curling down into the earth
+    x.lineCap = 'round';
+    line(x, [[-8, 14], [w * 0.25, 8], [w * 0.6, 12], [w + 8, 6]], '#2a1d12', 22);
+    line(x, [[-6, 8], [w * 0.25, 3], [w * 0.6, 7], [w + 6, 2]], '#5a4330', 6);
+    line(x, [[w * 0.35, 18], [w * 0.3, 50], [w * 0.38, 96]], '#241810', 11);
+    line(x, [[w * 0.72, 18], [w * 0.78, 44], [w * 0.7, 70]], '#241810', 8);
+    for (let i = 0; i < 5; i++) line(x, [[10 + r() * (w - 20), 12], [6 + r() * (w - 12), 16 + r() * 6]], rgba('#a18358', 0.3), 1.2);
+  } else if (kind === 2) {
+    // broad shelf mushroom: pale stalk down into the moss, spotted cap
+    line(x, [[w / 2, 16], [w / 2 + 3, 104]], '#b8a888', 20);
+    line(x, [[w / 2 - 5, 20], [w / 2 - 3, 100]], rgba('#fff4dc', 0.35), 3);
+    blob(x, [[-8, 12], [8, 1], [w * 0.5, -4], [w - 8, 1], [w + 8, 12], [w * 0.78, 26], [w * 0.22, 26]], vgrad(x, -4, 26, '#9a5a3a', '#3a1e14'));
+    for (let i = 0; i < w / 28; i++) oval(x, 14 + r() * (w - 28), 5 + r() * 8, 5 + r() * 4, 3, '#f0dcc0');
+    line(x, [[4, 3], [w * 0.5, -2], [w - 4, 3]], rgba('#ffe8c8', 0.4), 2);
   } else {
     // fallen, moss-eaten log
     blob(x, [[-5, 4], [w * 0.3, 0], [w * 0.7, 0], [w + 5, 3], [w + 5, 22], [w * 0.6, 28], [w * 0.3, 26], [-5, 22]], vgrad(x, 0, 28, '#5a4630', '#170f0a'));
@@ -410,9 +421,7 @@ export function platformCanvas(w: number, T: Theme, seed: number): HTMLCanvasEle
       line(x, [[px, 20], [px + (r() - 0.5) * 12, 34], [px + (r() - 0.5) * 14, 40 + r() * 26]], rgba('#1c140d', 0.95), 2.2);
     }
   }
-  const dens = T.stone ? 0.35 : 1;
-  for (let i = 0; i < w / 4; i++) {
-    if (r() > dens) continue;
+  if (kind !== 2) for (let i = 0; i < w / 4; i++) {
     const px = 4 + r() * (w - 8);
     oval(x, px, 4, 6 + r() * 6, 2.5 + r() * 3.5, mix(T.moss, '#0c1208', 0.3 + r() * 0.35));
     line(x, [[px, 3], [px + (r() - 0.5) * 6, -3 - r() * 7]], mix(T.moss, '#c8dc8a', r() * 0.35), 1.3);

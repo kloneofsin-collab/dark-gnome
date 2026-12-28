@@ -60,6 +60,8 @@ const ok = (name, v, extra = '') => { console.log((v ? 'PASS ' : 'FAIL ') + name
   await p.click('#start');
   ok('prologue card', (await p.textContent('#card h2')) === 'The Exile Returns');
   await p.click('#go');
+  ok('world 1 story card', (await p.textContent('#card h2')) === 'The Dark Forest');
+  await p.click('#go');
   ok('level 1 card', (await p.textContent('#card h2')) === 'The Whispering Mire');
   await p.click('#go');
   await until(p, () => __dg.play().foes.length > 5 && __dg.play().clock > 0.3);
@@ -164,6 +166,11 @@ const ok = (name, v, extra = '') => { console.log((v ? 'PASS ' : 'FAIL ') + name
     if (l === 1) await p.click('#levels'); else { await p.click('#bPause'); await p.click('#quit'); }
     if (l === 1) await p.screenshot({ path: out('levels.png') });
     await p.click('[data-level="' + (l - 1) + '"]');
+    if (l % 4 === 1) {
+      const wh = await p.textContent('#card h2');
+      if (!/^The |^Gnome/.test(wh) || !(await p.textContent('#card .kick')).includes('World')) console.log('  world card missing for level ' + l + ': ' + wh);
+      await p.click('#go');
+    }
     const kick = await p.textContent('#card .kick');
     await p.click('#go');
     const up = await until(p, (l) => { const s = __dg.play(); return s.level === l - 1 && document.body.dataset.screen === 'play' && s.clock > 0.2 && s.foes.length > 0; }, l, 60000);
@@ -244,7 +251,7 @@ const ok = (name, v, extra = '') => { console.log((v ? 'PASS ' : 'FAIL ') + name
     if (width === 844) await p.screenshot({ path: out('phone-title.png') });
     let bad1 = await fits('#start', '#title h1');
     ok('title fits', !bad1, bad1);
-    await p.tap('#start'); await p.waitForTimeout(100); await p.tap('#go'); await p.waitForTimeout(100); await p.tap('#go');
+    await p.tap('#start'); await p.waitForTimeout(100); await p.tap('#go'); await p.waitForTimeout(100); await p.tap('#go'); await p.waitForTimeout(100); await p.tap('#go');
     await until(p, () => __dg.play().clock > 0.3 && document.body.dataset.screen === 'play');
     ok('no HUD overlap', (await overlaps(p)).length === 0, (await overlaps(p)).join(', '));
     const cdp = await p.context().newCDPSession(p);

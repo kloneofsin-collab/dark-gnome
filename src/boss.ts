@@ -1,5 +1,5 @@
 import { sfx } from './audio';
-import { Attack, BOSSES, FOES } from './data';
+import { Attack, BOSSES, FOES, TAUNTS } from './data';
 import type { Foe, Play } from './game';
 import { ui } from './ui';
 
@@ -11,7 +11,13 @@ export function stepBoss(s: Play, b: Foe, dt: number): void {
   const D = BOSSES[b.t]!;
   const p = s.p;
   const last = D.phases.length;
-  if (b.slow > 0) { b.slow -= dt; dt *= 0.45; }
+  if (b.slow > 0) {
+    b.slow -= dt;
+    dt *= 0.45;
+    // a staggered leap loses its menace: it drops straight down and lands without a shockwave
+    if (b.st === 'hit' && b.lastAtk === 'leap') { b.vx = 0; b.vy = Math.max(b.vy, 200); }
+    if (b.st === 'hit' && b.lastAtk === 'charge') b.vx *= 0.9;
+  }
   b.tm -= dt;
   b.cd -= dt;
   const dx = p.x - b.x;
@@ -26,7 +32,7 @@ export function stepBoss(s: Play, b: Foe, dt: number): void {
   if (b.st === 'intro') {
     face();
     tex(b.tm < 1 ? 'wind' : 'walk0');
-    if (b.tm < 1 && !b.hitDone) { b.hitDone = true; sfx('roar'); s.shake(800, 0.007); ui.toast(D.title, D.sub, b.t === 'king' ? 3200 : 2400); }
+    if (b.tm < 1 && !b.hitDone) { b.hitDone = true; sfx('roar'); s.shake(800, 0.007); ui.toast(D.title, D.sub, 2000); s.time.delayedCall(2100, () => { const t = TAUNTS[b.t]; if (t && !b.dead && ui.screen === 'play') ui.say(D.title, t, 3800); }); }
     if (b.tm <= 0) { b.st = 'walk'; b.cd = 0.7; b.hitDone = false; }
     return;
   }
@@ -106,7 +112,8 @@ export function stepBoss(s: Play, b: Foe, dt: number): void {
       if (b.y >= b.home) {
         b.y = b.home;
         b.tm = 0;
-        quake(s, b, b.x);
+        if (b.slow > 0) { s.burst('dust', b.x, b.y, 10); sfx('hit'); }
+        else quake(s, b, b.x);
       }
     } else tex(b.lastAtk === 'slam' ? 'hit' : 'wind');
     if (b.tm <= 0 && b.y >= b.home) { b.st = 'walk'; b.vx = 0; b.vy = 0; b.cd = (b.lastAtk === 'blink' ? 0.35 : 1.4 - ((b.phase - 1) / (last - 1)) * 0.6) * (b.t === 'king' ? 0.92 : 1); }

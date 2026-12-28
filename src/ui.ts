@@ -1,5 +1,5 @@
 import { audio, sfx } from './audio';
-import { Card, LEVELS, ORBS, OrbDef, OrbId, PROLOGUE, STATS, StatId, STORY, VICTORY, WANDS, WandId, WORLDS, worldOf, XP_AT, MAX_LV } from './data';
+import { Card, CLAIMED, LEVELS, ORBS, OrbDef, OrbId, PROLOGUE, STATS, StatId, STORY, VICTORY, WORLD_CARDS, WANDS, WandId, WORLDS, worldOf, XP_AT, MAX_LV } from './data';
 import { Act, input } from './input';
 import { buyStat, defaultPads, fresh, G, load, loadPads, orbUnlocked, PAD_BASE, PAD_NAME, PadId, PadLayout, resetPads, save, savePads, statCost, takeWand, wipe } from './state';
 
@@ -30,6 +30,20 @@ let back: () => void = () => undefined;
 const seen = new Set<string>();
 let cache: Record<string, string | number> = {};
 let toastT = 0;
+let bannerT = 0;
+function banner(kind: 'story' | 'say', a: string, b: string, ms: number): void {
+  let el = document.getElementById('story');
+  if (!el) { el = document.createElement('div'); el.id = 'story'; el.setAttribute('role', 'status'); document.getElementById('stage')!.appendChild(el); }
+  el.className = kind;
+  el.innerHTML = '<b></b><span></span>';
+  (el.firstChild as HTMLElement).textContent = a;
+  (el.lastChild as HTMLElement).textContent = b;
+  el.classList.remove('show');
+  void el.offsetWidth;
+  el.classList.add('show');
+  window.clearTimeout(bannerT);
+  bannerT = window.setTimeout(() => el!.classList.remove('show'), ms);
+}
 
 export const isTouch = (): boolean => document.body.classList.contains('touch');
 
@@ -85,14 +99,22 @@ function map(): void {
 
 function card(c: Card, go: () => void, extra = '', grim = false, cancel = false): void {
   setScreen('card');
-  html('#card', '<img class="wash" src="' + ART + '" alt=""><div class="mist"></div><div class="copy"><p class="kick">' + c.kicker + '</p><h2>' + c.title + '</h2>' + c.text.map((t) => '<p>' + t + '</p>').join('') + extra + '<div class="row"><button class="big" id="go">' + c.go + '</button>' + (grim ? '<button class="big ghost" id="grim">' + ICON.book + 'Grimoire <span class="cost">' + ICON.shard + '<b id="cardShards">' + G.run.shards + '</b></span></button>' : '') + (cancel ? '<button class="big ghost" id="cancel">Keep my game</button>' : '') + '</div></div>');
+  html('#card', '<img class="wash" src="' + (c.art ? import.meta.env.BASE_URL + c.art + '.jpg' : ART) + '" alt="">' + (c.art ? '<img class="scene" src="' + import.meta.env.BASE_URL + c.art + '.jpg' + '" alt="">' : '') + '<div class="mist"></div><div class="copy"><p class="kick">' + c.kicker + '</p><h2>' + c.title + '</h2>' + c.text.map((t) => '<p>' + t + '</p>').join('') + extra + '<div class="row"><button class="big" id="go">' + c.go + '</button>' + (grim ? '<button class="big ghost" id="grim">' + ICON.book + 'Grimoire <span class="cost">' + ICON.shard + '<b id="cardShards">' + G.run.shards + '</b></span></button>' : '') + (cancel ? '<button class="big ghost" id="cancel">Keep my game</button>' : '') + '</div></div>');
   if (cancel) $('#cancel').onclick = () => { sfx('click'); title(); };
   $('#go').onclick = () => { audio.unlock(); sfx('click'); go(); };
+  const cardEl = $('#card');
+  cardEl.classList.toggle('painted', !!c.art);
+  cardEl.onclick = (e) => { const t = e.target as HTMLElement; if (cancel || t.closest('button') || t.closest('a') || document.body.dataset.screen !== 'card') return; audio.unlock(); sfx('click'); go(); };
+  if (!cancel && !$('#card .tap')) { const hint = document.createElement('p'); hint.className = 'tap'; hint.textContent = 'Tap anywhere to continue'; $('#card .copy').appendChild(hint); }
   if (grim) $('#grim').onclick = () => grimoire(() => { setScreen('card'); $('#cardShards').textContent = String(G.run.shards); });
 }
-function levelCard(i: number): void {
+function levelCard(i: number, world = true): void {
   G.run.level = i;
   save();
+  if (world && i % 4 === 0) {
+    card(WORLD_CARDS[worldOf(i)], () => levelCard(i, false));
+    return;
+  }
   const boss = i % 4 === 3;
   const kicker = WORLDS[worldOf(i)] + ', level ' + (i + 1) + (i === 23 ? ': main boss' : boss ? ': mini-boss' : '');
   card({ kicker, title: LEVELS[i].name, text: [STORY[i][0]], go: STORY[i][1] }, () => enter(i), '', G.run.shards > 0 || i > 0);
@@ -387,6 +409,10 @@ export const ui = {
     $('#bossbar').classList.toggle('slow', s.slow);
     $('#bph').textContent = s.slow ? 'Staggered' : 'Phase ' + s.phase + ' of ' + s.phases;
   },
+  /** Mid-level story callout. Never pauses play, never takes a tap, fades on its own. */
+  story(title: string, text: string): void { banner('story', title, text, 4200); },
+  /** Boss dialogue: a line of speech, non-blocking. */
+  say(who: string, line: string, ms = 3600): void { banner('say', who, line, ms); },
   toast(a: string, b: string, ms = 2600): void {
     const t = $('#toast');
     t.innerHTML = '<b>' + a + '</b><span>' + b + '</span>';
@@ -420,7 +446,8 @@ export const ui = {
     G.run.level = Math.min(23, i + 1);
     G.run.max = Math.max(G.run.max, G.run.level);
     save();
-    levelCard(G.run.level);
+    if (i % 4 === 3 && i < 23) card(CLAIMED[worldOf(i)], () => levelCard(G.run.level));
+    else levelCard(G.run.level);
   },
   defeat(): void {
     card({ kicker: 'Your fire gutters out', title: 'The Hollow Waits', text: ['The forest will not let you stay dead. Your power and your shards remain.'], go: 'Rise again' }, () => enter(hooks.level(), hooks.cp()), '', true);

@@ -482,36 +482,82 @@ export function buildWorld(scene: Phaser.Scene, T: Theme, lv: number): void {
 
 /* ---------- things you stand on ---------- */
 export function ledgeCanvas(w: number, T: Theme, seed: number): HTMLCanvasElement {
-  const { c, x } = mk(w + PAD * 2, 70 + PAD, 1.5);
+  const tall = T.world === 3 ? 150 : T.world === 2 ? 120 : 96;
+  const { c, x } = mk(w + PAD * 2, tall + PAD, 1.5);
   const r = rng(seed);
   x.translate(PAD, PAD);
+  const kind = seed % 3;
   if (T.world === 1) {
-    const pts: P[] = [[-3, 2], [w + 3, 2], [w - 2, 20]];
-    for (let i = 6; i >= 0; i--) pts.push([(w / 6.4) * i + 8, 20 + Math.sin((i / 6) * Math.PI) * 24 + r() * 8]);
-    poly(x, pts, vgrad(x, 0, 50, mix(T.soil, '#a8b4d8', 0.42), mix(T.soil, '#000000', 0.6)));
-    for (let i = 0; i < w / 30; i++) { const a = 14 + r() * (w - 28); line(x, [[a, 8], [a + 6, 20], [a - 3, 34]], rgba('#000000', 0.35), 1.6); }
-    line(x, [[-2, 2], [w + 2, 2]], mix(T.moss, '#ffffff', 0.35), 4);
+    // cavern shelf: layered rock with a lit lip, crystal clusters hanging underneath
+    const pts: P[] = [[-4, 3], [w + 4, 3], [w + 1, 16]];
+    for (let i = 8; i >= 0; i--) pts.push([(w / 8) * i + (r() - 0.5) * 10, 22 + r() * 16 + (i % 2) * 8]);
+    pts.push([-2, 18]);
+    poly(x, pts, vgrad(x, 0, 52, mix(T.soil, '#a8b4d8', 0.42), mix(T.soil, '#000000', 0.62)));
+    for (let i = 0; i < w / 34; i++) { const a = 16 + r() * (w - 32); line(x, [[a, 7], [a + 7, 18], [a - 4, 30]], rgba('#000000', 0.38), 1.6); }
+    line(x, [[-3, 2], [w + 3, 2]], mix(T.moss, '#ffffff', 0.35), 4);
     for (let i = 0; i < w / 9; i++) oval(x, r() * w, 4, 7, 3, mix(T.moss, '#0a1018', r() * 0.4));
-    crystals(x, r, w * 0.2, 28, 20, T.accent, true);
-    crystals(x, r, w * 0.76, 28, 26, T.accent, true);
+    crystals(x, r, w * 0.22, 30, 22, T.accent, true);
+    crystals(x, r, w * 0.74, 30, 28, T.accent, true);
+    // stone buttress down to the dark, so the shelf reads as part of the cave
+    if (kind !== 1) { const bx = kind === 0 ? w * 0.5 : w * 0.32; poly(x, [[bx - 16, 30], [bx + 16, 30], [bx + 10, tall - 4], [bx - 11, tall - 4]], mix(T.soil, '#000000', 0.35)); }
+  } else if (T.world === 2) {
+    if (kind === 2) {
+      // mossy bog hummock: a mound of peat and roots rising out of the mire
+      blob(x, [[-8, 16], [6, 2], [w * 0.5, -3], [w - 6, 2], [w + 8, 16], [w - 10, 34], [w * 0.55, 46], [12, 34]], vgrad(x, -3, 46, '#5a5230', '#1a1a0e'));
+      for (let i = 0; i < w / 16; i++) { const a = 8 + r() * (w - 16); line(x, [[a, 30], [a + (r() - 0.5) * 14, 52 + r() * 40]], '#2a2214', 3); }
+      for (let i = 0; i < w / 7; i++) { const a = r() * w; line(x, [[a, 4], [a + (r() - 0.5) * 6, -4 - r() * 8]], mix(T.moss, '#c8dc8a', r() * 0.3), 1.6); }
+      line(x, [[6, 2], [w * 0.5, -2], [w - 6, 2]], rgba('#d8f08a', 0.35), 2);
+    } else {
+      // plank jetty on sunken pilings, moss hanging off the boards
+      for (const a of [16, w - 24]) { line(x, [[a + 4, 12], [a + 6, tall - 6]], '#241f16', 9); line(x, [[a + 2, 12], [a + 3, tall - 8]], rgba('#8a7a50', 0.35), 2); }
+      poly(x, [[2, 13], [w - 2, 13], [w - 5, 22], [5, 22]], '#241f16');
+      for (let a = 0; a < w - 4; a += 19) poly(x, [[a + 0.5, 0], [Math.min(w, a + 18), r() * 2], [Math.min(w, a + 18), 14 + r() * 2], [a + 0.5, 14]], mix('#6a5c40', r() > 0.5 ? '#000000' : '#c8c090', r() * 0.22));
+      line(x, [[0, 1], [w, 1]], rgba('#e8f0b0', 0.22), 2);
+      for (let i = 0; i < w / 7; i++) { const a = r() * w; line(x, [[a, 14], [a + (r() - 0.5) * 6, 22 + r() * 40]], mix(T.moss, '#0c1408', r() * 0.4), 2.4); }
+    }
   } else if (T.world === 3) {
-    // broad glowing toadstool cap
-    line(x, [[w / 2, 24], [w / 2 - 6, 70]], '#c8a8d8', 18);
-    blob(x, [[-12, 14], [4, 0], [w * 0.5, -5], [w - 4, 0], [w + 12, 14], [w * 0.8, 32], [w * 0.2, 32]], vgrad(x, -4, 32, seed % 2 ? '#e870b8' : '#8a7af0', seed % 2 ? '#6a2060' : '#352a7a'));
-    for (let i = 1; i < w / 15; i++) line(x, [[i * 15, 22], [w / 2 + (i * 15 - w / 2) * 0.72, 32]], rgba('#ffffff', 0.18), 1.6);
-    for (let i = 0; i < w / 26; i++) oval(x, 14 + r() * (w - 28), 5 + r() * 9, 6 + r() * 4, 3 + r() * 2, '#fff0fa');
-    line(x, [[4, 2], [w * 0.5, -3], [w - 4, 2]], rgba('#ffffff', 0.55), 2.4);
-    glow(x, w / 2, 26, 34, '#ff9ae0', 0.4);
+    if (kind === 1) {
+      // twisted fae branch, curling up at the tips, hung with vines
+      x.lineCap = 'round';
+      line(x, [[-6, 12], [w * 0.3, 4], [w * 0.7, 5], [w + 6, 10]], '#3a2248', 16);
+      line(x, [[-6, 8], [w * 0.3, 1], [w * 0.7, 2], [w + 6, 6]], '#6a4a7a', 5);
+      line(x, [[-4, 14], [-16, -4]], '#3a2248', 7);
+      line(x, [[w + 4, 12], [w + 16, -6]], '#3a2248', 7);
+      for (let i = 0; i < w / 26; i++) { const a = 14 + r() * (w - 28); const h = 40 + r() * 80; line(x, [[a, 12], [a + 6, 12 + h * 0.5], [a - 2, 12 + h]], '#3f7a52', 2.6); oval(x, a - 2, 14 + h, 4, 6, '#7ad89a'); }
+      for (let i = 0; i < 4; i++) oval(x, 20 + r() * (w - 40), 2, 5, 3, '#ff9ae0');
+    } else {
+      // broad glowing toadstool cap on a pale stalk that roots into the ground below
+      line(x, [[w / 2, 24], [w / 2 - 4, tall - 6]], '#c8a8d8', 18);
+      line(x, [[w / 2 - 5, 30], [w / 2 - 8, tall - 8]], rgba('#ffffff', 0.25), 3);
+      blob(x, [[-12, 14], [4, 0], [w * 0.5, -5], [w - 4, 0], [w + 12, 14], [w * 0.8, 32], [w * 0.2, 32]], vgrad(x, -4, 32, seed % 2 ? '#e870b8' : '#8a7af0', seed % 2 ? '#6a2060' : '#352a7a'));
+      for (let i = 1; i < w / 15; i++) line(x, [[i * 15, 22], [w / 2 + (i * 15 - w / 2) * 0.72, 32]], rgba('#ffffff', 0.18), 1.6);
+      for (let i = 0; i < w / 26; i++) oval(x, 14 + r() * (w - 28), 5 + r() * 9, 6 + r() * 4, 3 + r() * 2, '#fff0fa');
+      line(x, [[4, 2], [w * 0.5, -3], [w - 4, 2]], rgba('#ffffff', 0.55), 2.4);
+      glow(x, w / 2, 26, 34, '#ff9ae0', 0.4);
+    }
+  } else if (T.world === 4) {
+    // upper tree-house walkway: planks on brackets, rope rail beneath, lantern hook
+    for (const a of [14, w - 22]) { line(x, [[a + 4, 14], [a + 4, 50]], '#4e3018', 8); line(x, [[a + 4, 48], [a + (a < w / 2 ? 30 : -22), 16]], '#4e3018', 6); }
+    poly(x, [[2, 13], [w - 2, 13], [w - 5, 22], [5, 22]], '#4e3018');
+    for (let a = 0; a < w - 4; a += 19) poly(x, [[a + 0.5, 0], [Math.min(w, a + 18), 0], [Math.min(w, a + 18), 14 + r() * 2], [a + 0.5, 14]], mix('#b88a54', r() > 0.5 ? '#000000' : '#ffe0a0', r() * 0.24));
+    line(x, [[0, 1], [w, 1]], rgba('#fff0c8', 0.55), 2);
+    line(x, [[-4, 22], [w * 0.3, 34], [w * 0.7, 28], [w + 4, 20]], '#5a4028', 8);
+    line(x, [[-4, 20], [w * 0.3, 31], [w * 0.7, 25], [w + 4, 18]], '#8a6844', 2.2);
+    for (let i = 0; i < w / 13; i++) { const a = r() * w; line(x, [[a, 22], [a + (r() - 0.5) * 6, 30 + r() * 16]], mix(T.moss, '#0c1408', r() * 0.4), 2.2); }
+    if (kind === 0) { line(x, [[w * 0.5, 22], [w * 0.5, 40]], '#3a2a1a', 2); oval(x, w * 0.5, 46, 6, 8, '#ffd27a'); glow(x, w * 0.5, 46, 26, '#ffb84a', 0.55); }
   } else {
-    const bog = T.world === 2;
-    const t = bog ? '#6a5c40' : '#b88a54';
-    const d = bog ? '#241f16' : '#4e3018';
-    for (const a of [14, w - 22]) { line(x, [[a + 4, 14], [a + 4, bog ? 66 : 48]], d, 8); if (!bog) line(x, [[a + 4, 46], [a + (a < w / 2 ? 30 : -22), 16]], d, 6); }
-    poly(x, [[2, 13], [w - 2, 13], [w - 5, 22], [5, 22]], d);
-    for (let a = 0; a < w - 4; a += 19) poly(x, [[a + 0.5, 0], [Math.min(w, a + 18), bog ? r() * 2 : 0], [Math.min(w, a + 18), 14 + r() * 2], [a + 0.5, 14]], mix(t, r() > 0.5 ? '#000000' : '#ffe0a0', r() * 0.24));
-    line(x, [[0, 1], [w, 1]], rgba('#fff0c8', bog ? 0.22 : 0.55), 2);
-    for (let i = 0; i < w / (bog ? 7 : 13); i++) { const a = r() * w; line(x, [[a, 14], [a + (r() - 0.5) * 6, 22 + r() * (bog ? 40 : 18)]], mix(T.moss, '#0c1408', r() * 0.4), 2.4); }
-    if (T.world === 5) { line(x, [[-4, 20], [w * 0.3, 32], [w * 0.7, 26], [w + 4, 18]], '#5a4028', 9); line(x, [[-4, 18], [w * 0.3, 29], [w * 0.7, 23], [w + 4, 16]], '#8a6844', 2.4); }
+    // castle ledge: carved bark rampart outside, timber-and-stone gallery inside the halls
+    const hall = T.world === 5 && seed % 2 === 0;
+    poly(x, [[-3, 0], [w + 3, 0], [w + 1, 20], [-1, 20]], vgrad(x, 0, 20, hall ? '#8a7a6a' : '#7a5636', hall ? '#2a2420' : '#2a1a10'));
+    for (let a = 10; a < w - 6; a += 26) line(x, [[a, 2], [a, 19]], rgba('#000000', 0.35), 1.6);
+    line(x, [[-2, 1], [w + 2, 1]], rgba('#ffe0b0', 0.45), 2);
+    if (hall) {
+      for (const a of [18, w - 26]) poly(x, [[a, 20], [a + 9, 20], [a + 7, 70], [a + 2, 70]], '#3a3028');
+      poly(x, [[0, 20], [w, 20], [w - 4, 30], [4, 30]], '#2e2620');
+    } else {
+      for (let i = 0; i < 3; i++) { const a = w * (0.2 + i * 0.3); poly(x, [[a - 14, 20], [a - 8, 44 + r() * 20], [a + 2, 30], [a + 10, 56 + r() * 24], [a + 14, 20]], '#3e2a1a'); }
+      for (let i = 0; i < w / 12; i++) { const a = r() * w; line(x, [[a, 4], [a + (r() - 0.5) * 5, -3 - r() * 6]], mix(T.moss, '#b8c86a', r() * 0.3), 1.5); }
+    }
   }
   return c;
 }
@@ -522,17 +568,22 @@ export function walkCanvas(w: number, bridge: boolean, T: Theme, seed: number): 
   const { c, x } = mk(w + PAD * 2, 150 + RAIL, 1.5);
   const r = rng(seed);
   x.translate(PAD, RAIL);
+  const castle = T.world === 5;
   const bog = T.world === 2;
-  const t = bog ? '#766848' : '#c0925a';
-  const d = bog ? '#2a2418' : '#54341c';
+  const fae = T.world === 3;
+  const t = castle ? '#8a6a48' : bog ? '#766848' : fae ? '#6a4a78' : '#c0925a';
+  const d = castle ? '#2e2018' : bog ? '#2a2418' : fae ? '#2a1636' : '#54341c';
   if (bridge) {
     const sag = Math.min(30, w * 0.06);
     const at = (q: number, up: number, s: number): P => [q * w, Math.sin(q * Math.PI) * s - up];
-    for (const [s, up, c2, lw] of [[sag, 6, d, 5], [sag * 0.8, 52, bog ? '#4a4028' : '#8a6238', 4]] as [number, number, string, number][]) line(x, Array.from({ length: 25 }, (_, i) => at(i / 24, up - (up < 10 ? 18 : 0), s)), c2, lw);
-    for (let i = 1; i < w / 44; i++) { const q = (i * 44) / w; line(x, [[q * w, 2], at(q, 52, sag * 0.8)], bog ? '#4a4028' : '#8a6238', 2.4); }
+    const rope = castle ? '#6a5238' : bog ? '#4a4028' : fae ? '#4f8a5a' : '#8a6238';
+    for (const [s, up, c2, lw] of [[sag, 6, d, 5], [sag * 0.8, 52, rope, 4]] as [number, number, string, number][]) line(x, Array.from({ length: 25 }, (_, i) => at(i / 24, up - (up < 10 ? 18 : 0), s)), c2, lw);
+    for (let i = 1; i < w / 44; i++) { const q = (i * 44) / w; line(x, [[q * w, 2], at(q, 52, sag * 0.8)], rope, 2.4); }
     for (let a = 0; a < w - 5; a += 17) poly(x, [[a + 1, 0], [a + 14.5, r() * 1.5], [a + 14.5, 11], [a + 1, 12]], mix(t, r() > 0.5 ? '#000000' : '#ffe0a0', r() * 0.28));
     line(x, [[0, 1], [w, 1]], rgba('#fff0c8', bog ? 0.2 : 0.45), 1.8);
     for (const a of [5, w - 5]) { line(x, [[a, 26], [a, -62]], d, 10); line(x, [[a - 2, 24], [a - 2, -60]], mix(t, '#ffffff', 0.1), 2); oval(x, a, -63, 7, 5, t); }
+    if (fae) for (let i = 0; i < w / 30; i++) { const q = r(); const [px, py] = at(q, 52, sag * 0.8); oval(x, px, py + 4, 5, 3, r() > 0.5 ? '#ff9ae0' : '#9affc8'); }
+    if (castle) for (let a = 30; a < w - 20; a += 90) { const q = a / w; line(x, [[a, 12], [a, 12 + 30 + Math.sin(q * Math.PI) * 20]], '#3a2618', 5); }
   } else {
     for (let a = 40; a < w - 20; a += 150) { line(x, [[a, 20], [a, 140]], d, 14); line(x, [[a - 3, 20], [a - 3, 138]], mix(d, t, 0.4), 3); if (!bog) { line(x, [[a, 92], [a + 54, 24]], d, 9); line(x, [[a, 92], [a - 54, 24]], d, 9); } }
     poly(x, [[-6, 15], [w + 6, 15], [w + 2, 32], [-2, 32]], vgrad(x, 15, 32, mix(d, t, 0.45), d));

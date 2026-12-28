@@ -75,6 +75,7 @@ const ok = (name, v, extra = '') => {
     // Enter level 1
     await p.tap('#start'); await p.waitForTimeout(80);
     await p.tap('#go'); await p.waitForTimeout(80);
+    await p.tap('#go'); await p.waitForTimeout(80);
     await p.tap('#go');
     await until(p, () => document.body.dataset.screen === 'play' && __dg.play().clock > 0.3);
     await S(p, () => { document.querySelector('#toast').classList.remove('show'); });
@@ -169,6 +170,7 @@ const ok = (name, v, extra = '') => {
     await p.reload();
     await p.waitForFunction(() => document.body.classList.contains('ready'));
     await p.tap('#resume'); await p.waitForTimeout(80);
+    await p.tap('#go'); await p.waitForTimeout(80);
     await p.tap('#go');
     await until(p, () => document.body.dataset.screen === 'play' && __dg.play().clock > 0.3);
     const afterReloadJump = await rect(p, '.btn.jump');

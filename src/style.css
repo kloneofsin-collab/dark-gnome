@@ -207,3 +207,38 @@ body[data-screen=controls] #pads .btn.dragging { cursor:grabbing; transform:scal
 .short .worlds { gap:10px; } .short .world { padding:9px 11px 11px; } .short .world h3 { font-size:20px; margin-bottom:7px; } .short .world > div { gap:8px; } .short .world button { height:54px; font-size:24px; }
 @media (max-width:760px) { .world h3 { white-space:normal; } }
 @media (prefers-reduced-motion:reduce) { .turny { animation:none; transform:rotate(90deg); } }
+
+#story { position:fixed; z-index:11; left:50%; bottom:calc(18px + var(--s-b, 0px)); transform:translateX(-50%) translateY(8px); width:max-content; max-width:min(calc(62*var(--vw,1vw)),620px); padding:8px 18px 10px; text-align:center; pointer-events:none; opacity:0; transition:opacity .35s, transform .35s; background:linear-gradient(90deg,transparent,rgba(6,8,12,.82) 18%,rgba(6,8,12,.82) 82%,transparent); text-shadow:0 1px 3px #000; }
+body[data-screen=play] #story.show { opacity:1; transform:translateX(-50%); }
+#story b { display:block; font:400 clamp(18px,calc(3.4*var(--vh,1vh)),24px)/1.15 "Pirata One",serif; color:#e8c77a; letter-spacing:.04em; }
+#story span { display:block; font-size:clamp(15px,calc(3.6*var(--vh,1vh)),18px); line-height:1.3; color:#f3ecd8; }
+#story.say b { color:#ffb0a0; font-style:normal; }
+#story.say span { font-style:italic; color:#fff4e4; }
+#card .tap { margin-top:14px; font-size:14px; color:var(--dim); letter-spacing:.06em; }
+#card { cursor:pointer; }
+
+#card.painted { justify-content:flex-start; }
+#card .scene { position:absolute; inset:0 auto 0 0; height:100%; width:min(58%,calc(100*var(--vh,1vh))); object-fit:cover; object-position:60% 50%; -webkit-mask-image:linear-gradient(90deg,#000 62%,transparent); mask-image:linear-gradient(90deg,#000 62%,transparent); }
+#card.painted .wash { filter:blur(26px) brightness(.4); }
+#card.painted .copy { margin-left:auto; width:min(52%,560px); padding:14px 18px; background:rgba(5,7,11,.55); border-radius:8px; }
+#card.painted h2 { font-size:clamp(32px,min(calc(5.4*var(--vw,1vw)),calc(12*var(--vh,1vh))),58px); margin-bottom:10px; }
+#card.painted .copy p:not(.kick) { font-size:clamp(16px,calc(2.3*var(--vh,1vh)),20px); }
+
+#card.painted .row { margin-top:14px; }
+#card.painted dl { margin-top:10px; gap:6px 22px; }
+#card.painted dd { font-size:26px; }
+#card.painted .tap { margin-top:8px; }
+@media (max-height: 430px) {
+  #card.painted h2 { font-size:clamp(28px,calc(9*var(--vh,1vh)),40px); margin-bottom:8px; }
+  #card.painted .copy p:not(.kick) { font-size:16px; margin-bottom:6px; }
+  #card.painted .copy { padding:10px 14px; }
+}
+
+@media (max-height: 430px) {
+  #card.painted .row { margin-top:8px; }
+  #card.painted .big { min-height:44px; font-size:20px; }
+  #card.painted dl { margin-top:6px; }
+  #card.painted dd { font-size:22px; }
+  #card.painted .tap { display:none; }
+  #card.painted .copy { max-height:100%; }
+}

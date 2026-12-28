@@ -5,7 +5,7 @@ import { buildBackdrop, groundCanvas, LAYER_W, PAD, platformCanvas, Theme, theme
 import { ledgeCanvas, RAIL, walkCanvas } from './art/worlds';
 import { rng } from './art/util';
 import { stepBoss } from './boss';
-import { BossDef, BOSSES, FoeDef, FOES, FoeType, LevelDef, LEVELS, ORBS, OrbDef, XP_AT } from './data';
+import { BEATS, FALLEN_LINES, BossDef, BOSSES, FoeDef, FOES, FoeType, LevelDef, LEVELS, ORBS, OrbDef, XP_AT } from './data';
 import { input } from './input';
 import { addXp, G, maxHp, orbMul, save, stoneTime, wandCd } from './state';
 import { ui } from './ui';
@@ -17,6 +17,10 @@ export interface Foe {
   phase: number; lastAtk: string; blink: number;
   /** health the bar still shows in white after a hit */
   lag: number;
+  /** Seconds left of the daze after stone wears off: it stands still and cannot strike. */
+  daze: number;
+  /** Patrol pause at the end of a walk. */
+  wait: number;
 }
 interface Slab { a: number; b: number; y: number; solid: boolean; main: boolean }
 
@@ -54,6 +58,7 @@ export class Play extends Phaser.Scene {
   loot: Loot[] = [];
   markers: Marker[] = [];
   boss: Foe | null = null;
+  private told = new Set<number>();
   cp = -1;
   spr!: Phaser.GameObjects.Sprite;
   private handGlow!: Phaser.GameObjects.Image;
@@ -175,6 +180,7 @@ export class Play extends Phaser.Scene {
     this.layout();
     this.camGo(true);
     audio.mood(this.def ? 'boss' : 'forest', T.world);
+    this.told.clear();
     ui.levelStart(this.level, this.cp >= 0);
     this.pushHud();
     this.cameras.main.fadeIn(450, 0, 0, 0);
@@ -291,7 +297,18 @@ export class Play extends Phaser.Scene {
     let x1 = x + 200;
     let gy = y ?? 760;
     const boss = d.ai === 'boss';
-    if (d.ai !== 'fly' && d.ai !== 'flyshoot') {
+    const wings = d.ai === 'fly' || d.ai === 'flyshoot';
+    if (wings) {
+      gy = y ?? 520;
+      // a flyer hovering level with a ledge, or sunk into the floor, is lifted clear of it
+      for (let k = 0; k < 4; k++) {
+        for (const q of this.L.plats) if (x > q[0] - 30 && x < q[0] + q[2] + 30 && gy > q[1] - 64 && gy < q[1] + 50) gy = q[1] - 64;
+        const fl = this.floorAt(x, 1);
+        if (gy > fl - 64) gy = fl - 64;
+      }
+      gy = Math.max(250, gy);
+      x0 = 40; x1 = this.L.length - 40;
+    } else {
       const pl = y !== undefined ? this.L.plats.find((q) => x >= q[0] && x <= q[0] + q[2]) : undefined;
       if (pl) { x0 = pl[0] + 22; x1 = pl[0] + pl[2] - 22; gy = pl[1]; } else {
         const g = this.L.ground.find((q) => x >= q[0] && x <= q[1])!;
@@ -311,7 +328,7 @@ export class Play extends Phaser.Scene {
     const inf = SHEETS[t];
     const spr = this.add.sprite(x, gy, t, 'walk0').setOrigin(inf.ox, inf.oy).setScale(SPRITE_SCALE).setDepth(boss ? 13.5 : 14);
     const hp = Math.round(d.hp * (boss ? 1.2 : 1.25 + this.level * 0.19));
-    const f: Foe = { t, d, spr, x, y: gy, hp, max: hp, dir: -1, st: 'walk', tm: 0, cd: 0.6 + Math.random() * 0.6, stone: 0, cursed: false, flash: 0, x0, x1, ph: Math.random(), home: gy, slow: 0, dead: false, vx: 0, vy: 0, hitDone: false, seen: false, phase: 1, lastAtk: '', blink: 0, lag: hp };
+    const f: Foe = { t, d, spr, x, y: gy, hp, max: hp, dir: -1, st: 'walk', tm: 0, cd: 0.6 + Math.random() * 0.6, stone: 0, cursed: false, flash: 0, x0, x1, ph: Math.random(), home: gy, slow: 0, dead: false, vx: 0, vy: 0, hitDone: false, seen: false, phase: 1, lastAtk: '', blink: 0, lag: hp, daze: 0, wait: 0 };
     if (t === 'lurker') { f.st = 'sleep'; f.dir = 1; }
     if (boss) { this.boss = f; f.st = 'intro'; f.tm = 1.6; }
     this.foes.push(f);
@@ -542,6 +559,7 @@ export class Play extends Phaser.Scene {
     for (const m of this.markers) this.killMarker(m);
     this.markers = [];
     f.spr.setTexture(f.t, 'stone').clearTint();
+    { const line = FALLEN_LINES[f.t]; if (line) this.time.delayedCall(500, () => ui.say(BOSSES[f.t as keyof typeof BOSSES]?.title ?? '', line, 3200)); }
     sfx('roar');
     this.popup('TURNED TO STONE', f.x, this.headY(f) - 30, '#a9ffe2', 34);
     audio.mood('quiet');
@@ -719,6 +737,7 @@ export class Play extends Phaser.Scene {
       this.burst('soul', t.x, p.y - 60, 26);
       save();
     }
+    for (const [at, title, text] of BEATS[this.level] ?? []) if (!this.told.has(at) && p.x >= at * this.L.length) { this.told.add(at); ui.story(title, text); }
     if (this.L.exit > 0 && p.x > this.L.exit - 34 && p.ground) {
       this.over = 'won';
       this.gather();
@@ -790,12 +809,22 @@ export class Play extends Phaser.Scene {
     f.flash -= dt;
     f.lag = Math.max(f.hp, f.lag - f.max * dt * (f.flash > -0.25 ? 0 : 0.9));
     if (f.d.ai === 'boss') { stepBoss(this, f, dt); this.paint(f); return; }
-    if (Math.abs(p.x - f.x) > 1300) return;
+    if (Math.abs(p.x - f.x) > 1300) {
+      // far away, but stone still wears off and a petrified body still falls
+      if (f.stone > 0) {
+        f.stone -= dt;
+        if (f.d.ai === 'fly' || f.d.ai === 'flyshoot') { const fl = this.floorAt(f.x, 1); if (f.y < fl) f.y = Math.min(fl, f.y + 380 * dt); }
+        else if (f.y < f.home) f.y = Math.min(f.home, f.y + 620 * dt);
+        if (f.stone <= 0) { f.cursed = false; f.cd = 0.9; f.daze = 0.7; if (f.st !== 'sleep') f.st = 'walk'; }
+      } else if (f.daze > 0) f.daze -= dt;
+      return;
+    }
     if (f.stone > 0) {
       f.stone -= dt;
-      if (f.d.ai !== 'fly' && f.d.ai !== 'flyshoot' && f.y < f.home) f.y = Math.min(f.home, f.y + 620 * dt);
+      if (f.d.ai !== 'fly' && f.d.ai !== 'flyshoot') { if (f.y < f.home) f.y = Math.min(f.home, f.y + 620 * dt); }
+      else { const fl = this.floorAt(f.x, 1); if (f.y < fl) f.y = Math.min(fl, f.y + 380 * dt); }
       f.spr.setPosition(f.x + (f.stone < 1 ? Math.sin(this.clock * 60) * 1.8 : 0), f.y);
-      if (f.stone <= 0) { this.burst('stone', f.x, f.y - f.d.h / 2, 8); f.cursed = false; f.cd = 0.6; } else {
+      if (f.stone <= 0) { this.burst('stone', f.x, f.y - f.d.h / 2, 8); f.cursed = false; f.cd = 0.9; f.daze = 0.7; f.vx = 0; f.vy = 0; if (f.st !== 'sleep') f.st = 'walk'; } else {
         if (f.flash > 0) f.spr.setTintFill(0xffffff);
         else f.spr.clearTint();
         return;
@@ -814,6 +843,13 @@ export class Play extends Phaser.Scene {
     const ai = D.ai;
     const wings = ai === 'fly' || ai === 'flyshoot';
     let mv = 0;
+    if (f.daze > 0) {
+      f.daze -= dt;
+      if (!wings && f.y < f.home) f.y = Math.min(f.home, f.y + 620 * dt);
+      this.paint(f);
+      if (f.daze > 0.2 && Math.sin(this.clock * 12) > 0.3) f.spr.setTint(0xb8c4c0);
+      return;
+    }
     if (f.st === 'sleep') {
       if (alive && ax < 230 && Math.abs(dy) < 170) this.wake(f);
       this.paint(f);
@@ -838,15 +874,16 @@ export class Play extends Phaser.Scene {
         }
       } else {
         mv = 0.45;
-        if (f.x <= f.x0 + 4) f.dir = 1;
-        if (f.x >= f.x1 - 4) f.dir = -1;
-        if (Math.random() < dt * 0.25) f.dir *= -1;
+        if (f.x <= f.x0 + 4) { f.dir = 1; f.wait = 0.6; }
+        else if (f.x >= f.x1 - 4) { f.dir = -1; f.wait = 0.6; }
+        else if (f.wait > 0) { f.wait -= dt; mv = 0; }
+        else if (Math.random() < dt * 0.25 && f.x > f.x0 + 30 && f.x < f.x1 - 30) f.dir *= -1;
       }
       if (wings) {
         const hy = f.home + Math.sin(this.clock * 2.2 + f.ph * 9) * 26;
         f.y += (hy - f.y) * dt * 3;
-        if (sees) f.x += f.dir * mv * D.speed * dt;
-        else f.x = Phaser.Math.Clamp(f.x + f.dir * mv * D.speed * dt, f.x0, f.x1);
+        f.x = Phaser.Math.Clamp(f.x + f.dir * mv * D.speed * dt, f.x0, f.x1);
+        for (const q of this.L.plats) if (f.x > q[0] - 16 && f.x < q[0] + q[2] + 16 && f.y > q[1] - 50 && f.y < q[1] + 44) f.y += ((f.y > q[1] - 4 ? q[1] + 50 : q[1] - 56) - f.y) * Math.min(1, dt * 6);
       } else f.x = Phaser.Math.Clamp(f.x + f.dir * mv * D.speed * dt, f.x0, f.x1);
       f.ph = (f.ph + dt * (wings ? 4 : ai === 'hop' ? 0.8 : Math.abs(mv) * 1.7 * (D.speed / 80) + (mv ? 0.2 : 0))) % 1;
     } else if (f.st === 'wind') {
@@ -855,7 +892,7 @@ export class Play extends Phaser.Scene {
     } else if (f.st === 'hit') {
       if (f.vx || f.vy) {
         if (ai === 'hop') f.vy += 1900 * dt;
-        f.x = wings ? f.x + f.vx * dt : Phaser.Math.Clamp(f.x + f.vx * dt, f.x0, f.x1);
+        f.x = Phaser.Math.Clamp(f.x + f.vx * dt, f.x0, f.x1);
         f.y += f.vy * dt;
         if (wings) f.y = Math.min(f.y, this.floorAt(f.x, 1) - 4);
         if (ai === 'hop' && f.y >= f.home) { f.y = f.home; f.vx = 0; f.vy = 0; f.tm = 0; this.burst('dust', f.x, f.y, 6); }
