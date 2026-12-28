@@ -32,7 +32,7 @@ const ok = (name, v, extra = '') => { console.log((v ? 'PASS ' : 'FAIL ') + name
   const S = (p, f, a) => p.evaluate(f, a);
   const until = (p, f, a, t = 25000) => p.waitForFunction(f, a, { timeout: t, polling: 30 }).then(() => true, () => false);
   const overlaps = (p) => S(p, () => {
-    const q = ['.vitals', '.tools', '.orbs', '#bossbar', '#prog', '.btn.jumpL', '[data-act=left]', '[data-act=right]', '.btn.fire', '.btn.wand', '.btn.jump'];
+    const q = ['.vitals', '.tools', '.orbs', '#bossbar', '#prog', '[data-act=left]', '[data-act=right]', '.btn.fire', '.btn.wand', '.btn.jump'];
     const r = q.map((s) => [s, document.querySelector(s).getBoundingClientRect()]).filter((e) => e[1].width);
     const o = [];
     for (let i = 0; i < r.length; i++) {

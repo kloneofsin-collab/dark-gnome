@@ -96,6 +96,7 @@ window.addEventListener('resize', () => {
     game.scale.setZoom(1 / dpr);
     game.scale.resize(w * dpr, h * dpr);
     if (game.scene.isActive('play')) play().layout();
+    ui.layoutPads();
   }, 80);
 });
 

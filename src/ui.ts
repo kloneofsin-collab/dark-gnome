@@ -1,7 +1,7 @@
 import { audio, sfx } from './audio';
 import { Card, LEVELS, ORBS, OrbDef, OrbId, PROLOGUE, STATS, StatId, STORY, VICTORY, WANDS, WandId, WORLDS, worldOf, XP_AT, MAX_LV } from './data';
 import { Act, input } from './input';
-import { buyStat, fresh, G, load, orbUnlocked, save, statCost, takeWand, wipe } from './state';
+import { buyStat, defaultPads, fresh, G, load, loadPads, orbUnlocked, PAD_BASE, PAD_NAME, PadId, PadLayout, resetPads, save, savePads, statCost, takeWand, wipe } from './state';
 
 const ART = import.meta.env.BASE_URL + 'dark-gnome-art.jpg';
 const I = (d: string): string => '<svg viewBox="0 0 24 24" aria-hidden="true">' + d + '</svg>';
@@ -16,12 +16,16 @@ const ICON = {
   sound: I('<path d="M4 9.500v5h3.500L12 19V5L7.500 9.500Z" fill="currentColor"/><path class="on" d="M15.500 9a4 4 0 0 1 0 6M18 6.500a7.600 7.600 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path class="off" d="m16 9.500 5 5m0-5-5 5" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"/>'),
   book: I('<path d="M12 6C9.500 4.200 6 4 3 4.600V19c3-.6 6.500-.4 9 1.400 2.500-1.800 6-2 9-1.400V4.600C18 4 14.500 4.200 12 6Zm0 0v14" fill="none" stroke="currentColor" stroke-width="2.100" stroke-linejoin="round"/>'),
   full: I('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round"/>'),
+  move: I('<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>'),
   shard: '<svg viewBox="0 0 24 24" class="gem" aria-hidden="true"><path d="m12 1 7 10-7 12L5 11Z" fill="#4fc4e8"/><path d="m12 1 7 10-7 3-7-3Z" fill="#d8fbff"/></svg>',
 };
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string): T => document.querySelector(s) as T;
 let hooks: { play(level: number, cp?: number): void; quit(): void; pause(p: boolean): void; cp(): number; level(): number; heal(n: number): void; wide(force: boolean): void };
-let screen: 'title' | 'map' | 'wait' | 'card' | 'play' | 'pause' | 'grimoire' | 'end' = 'title';
+let screen: 'title' | 'map' | 'wait' | 'card' | 'play' | 'pause' | 'grimoire' | 'controls' | 'end' = 'title';
+let padsLayout: PadLayout = defaultPads();
+let draftPads: PadLayout | null = null;
+let pickedPad: PadId = 'jump';
 let back: () => void = () => undefined;
 const seen = new Set<string>();
 let cache: Record<string, string | number> = {};
@@ -43,7 +47,7 @@ function title(): void {
   audio.mood('quiet');
   const r = load();
   setScreen('title');
-  html('#title', '<img class="wash" src="' + ART + '" alt=""><div class="art"><img src="' + ART + '" alt="The Dark Wizard Gnome, white-eyed in a crooked hat, standing in a dead forest"></div><div class="mist"></div><div class="mist two"></div><div class="copy"><h1>Dark Gnome</h1><h2>Conquest of the Hollow</h2><p>Six worlds, 24 levels, one exiled wizard. Burn a path to the Gnome King.</p><div class="row">' + (r ? '<button class="big" id="resume">Continue level ' + (r.level + 1) + '</button><button class="big ghost" id="levels">Levels</button><button class="big ghost" id="start">New game</button>' : '<button class="big" id="start">Begin the conquest</button>') + '</div><p class="keys">Move <kbd>A</kbd><kbd>D</kbd> Jump <kbd>W</kbd> Fire <kbd>J</kbd> Wand <kbd>K</kbd> Orbs <kbd>1</kbd>–<kbd>4</kbd> Upgrades <kbd>U</kbd></p></div>');
+  html('#title', '<img class="wash" src="' + ART + '" alt=""><button class="icon tpads" id="tPads" aria-label="Move buttons">' + ICON.move + '<span>Buttons</span></button><div class="art"><img src="' + ART + '" alt="The Dark Wizard Gnome, white-eyed in a crooked hat, standing in a dead forest"></div><div class="mist"></div><div class="mist two"></div><div class="copy"><h1>Dark Gnome</h1><h2>Conquest of the Hollow</h2><p>Six worlds, 24 levels, one exiled wizard. Burn a path to the Gnome King.</p><div class="row">' + (r ? '<button class="big" id="resume">Continue level ' + (r.level + 1) + '</button><button class="big ghost" id="levels">Levels</button><button class="big ghost" id="start">New game</button>' : '<button class="big" id="start">Begin the conquest</button>') + '</div><p class="keys">Move <kbd>A</kbd><kbd>D</kbd> Jump <kbd>W</kbd> Fire <kbd>J</kbd> Wand <kbd>K</kbd> Orbs <kbd>1</kbd>–<kbd>4</kbd> Upgrades <kbd>U</kbd></p></div>');
   const begin = (): void => { wipe(); G.run = fresh(); seen.clear(); card(PROLOGUE, () => levelCard(0)); };
   $('#start').onclick = () => {
     wake();
@@ -52,6 +56,7 @@ function title(): void {
       card({ kicker: 'New game', title: 'Start over?', text: ['This erases your unlocked levels, upgrades and shards.'], go: 'Erase and start over' }, begin, '', false, true);
     }
   };
+  $('#tPads').onclick = () => { audio.unlock(); sfx('click'); editControls(() => title()); };
   if (r) {
     $('#resume').onclick = () => { wake(); G.run = r; levelCard(r.level); };
     $('#levels').onclick = () => { wake(); G.run = r; map(); };
@@ -137,15 +142,102 @@ function openUpgrades(): void {
   hooks.pause(true);
   grimoire(() => { setScreen('play'); hooks.pause(false); });
 }
+function stageSize(): { w: number; h: number } {
+  const st = $('#stage');
+  return { w: st.clientWidth || window.innerWidth, h: st.clientHeight || window.innerHeight };
+}
+
+function stagePoint(e: PointerEvent): { x: number; y: number } {
+  return document.body.classList.contains('side')
+    ? { x: e.clientY, y: window.innerWidth - e.clientX }
+    : { x: e.clientX, y: e.clientY };
+}
+
+function applyPads(l: PadLayout): void {
+  const { w, h } = stageSize();
+  const m = 8;
+  document.querySelectorAll<HTMLElement>('#pads .btn[data-pad]').forEach((b) => {
+    const id = b.dataset.pad as PadId;
+    const p = l[id];
+    const sz = Math.round(PAD_BASE[id] * p.s);
+    const half = sz / 2;
+    const cx = Math.max(m + half, Math.min(w - m - half, p.x * w));
+    const cy = Math.max(m + half, Math.min(h - m - half, p.y * h));
+    b.style.width = sz + 'px';
+    b.style.height = sz + 'px';
+    b.style.left = Math.round(cx - half) + 'px';
+    b.style.top = Math.round(cy - half) + 'px';
+    b.style.setProperty('--s', String(p.s));
+  });
+}
+
+function syncPick(): void {
+  document.querySelectorAll<HTMLElement>('#pads .btn[data-pad]').forEach((b) => {
+    b.classList.toggle('picked', screen === 'controls' && b.dataset.pad === pickedPad);
+  });
+  const sel = document.getElementById('csel');
+  const pct = document.getElementById('cpct');
+  if (sel && pct && draftPads) {
+    sel.textContent = PAD_NAME[pickedPad];
+    pct.textContent = Math.round(draftPads[pickedPad].s * 100) + '%';
+  }
+}
+
+function editControls(done: () => void): void {
+  back = done;
+  input.clear();
+  draftPads = structuredClone(padsLayout);
+  pickedPad = 'jump';
+  setScreen('controls');
+  html('#controls', '<div class="cbar"><span class="ctip">Drag buttons anywhere</span><div class="csize"><b id="csel">Jump</b><button class="icon sm" id="cminus" aria-label="Smaller">−</button><span id="cpct">100%</span><button class="icon sm" id="cplus" aria-label="Larger">+</button></div><div class="cacts"><button class="big ghost sm" id="creset">Reset</button><button class="big sm" id="cdone">Save</button></div></div>');
+  applyPads(draftPads);
+  syncPick();
+  const resize = (d: number): void => {
+    if (!draftPads) return;
+    const p = draftPads[pickedPad];
+    p.s = Math.round(Math.max(0.7, Math.min(1.4, p.s + d)) * 10) / 10;
+    applyPads(draftPads);
+    syncPick();
+    sfx('click');
+  };
+  $('#cminus').onclick = () => resize(-0.1);
+  $('#cplus').onclick = () => resize(0.1);
+  $('#creset').onclick = () => {
+    padsLayout = resetPads();
+    draftPads = structuredClone(padsLayout);
+    applyPads(draftPads);
+    syncPick();
+    sfx('click');
+  };
+  $('#cdone').onclick = saveControls;
+}
+
+function saveControls(): void {
+  if (draftPads) {
+    padsLayout = draftPads;
+    savePads(padsLayout);
+    draftPads = null;
+  }
+  applyPads(padsLayout);
+  syncPick();
+  sfx('click');
+  back();
+}
+
+function showPause(): void {
+  setScreen('pause');
+  html('#pause', '<div class="copy"><h2>Paused</h2><div class="col"><button class="big" id="res">Resume</button><button class="big ghost" id="editPads">Move buttons</button><button class="big ghost" id="again">Restart level</button><button class="big ghost" id="quit">Level map</button></div></div>');
+  $('#res').onclick = resume;
+  $('#editPads').onclick = () => { sfx('click'); editControls(() => showPause()); };
+  $('#again').onclick = () => enter(hooks.level());
+  $('#quit').onclick = () => { save(); hooks.quit(); map(); };
+}
+
 function pause(): void {
   if (screen !== 'play') return;
   input.clear();
   hooks.pause(true);
-  setScreen('pause');
-  html('#pause', '<div class="copy"><h2>Paused</h2><div class="col"><button class="big" id="res">Resume</button><button class="big ghost" id="again">Restart level</button><button class="big ghost" id="quit">Level map</button></div></div>');
-  $('#res').onclick = resume;
-  $('#again').onclick = () => enter(hooks.level());
-  $('#quit').onclick = () => { save(); hooks.quit(); map(); };
+  showPause();
 }
 function resume(): void { sfx('click'); setScreen('play'); hooks.pause(false); }
 
@@ -159,7 +251,9 @@ export const ui = {
   init(h: typeof hooks): void {
     hooks = h;
     html('#hud', '<div class="vitals"><div class="lv"><b id="lv">1</b><small>level</small></div><div class="bars"><div class="bar hp"><i id="hp"></i><span id="hpt"></span></div><div class="bar xp"><i id="xp"></i></div><div class="purse">' + ICON.shard + '<b id="shards">0</b></div></div></div><div class="tools"><button class="icon up" id="bUp" aria-label="Upgrades">' + ICON.book + '<span>Upgrades</span></button><button class="icon mute" id="bMute" aria-label="Mute sound">' + ICON.sound + '</button><button class="icon" id="bPause" aria-label="Pause">' + ICON.pause + '</button></div><div class="orbs">' + ORBS.map((o, i) => '<button class="orb ' + o.id + '" data-orb="' + o.id + '" aria-label="' + o.name + '"><i></i><b>' + (i + 1) + '</b></button>').join('') + '</div><div id="bossbar" hidden><p><b id="bname"></b><span id="bph"></span></p><div class="bar"><i id="bhp"></i><span id="bcuts"></span></div></div><div id="prog"><i></i></div>');
-    html('#pads', '<div class="pad left"><div class="btn jumpL" data-act="jump">Jump</div><div class="btn" data-act="left">' + ICON.left + '</div><div class="btn" data-act="right">' + ICON.right + '</div></div><div class="pad right"><div class="btn wand" data-act="wand">' + ICON.wand + '<span>Wand</span></div><div class="btn jump" data-act="jump">' + ICON.jump + '<span>Jump</span></div><div class="btn fire" data-act="fire">' + ICON.fire + '<span>Fire</span></div></div>');
+    html('#pads', '<div class="btn left" data-pad="left" data-act="left">' + ICON.left + '</div><div class="btn right" data-pad="right" data-act="right">' + ICON.right + '</div><div class="btn wand" data-pad="wand" data-act="wand">' + ICON.wand + '<span>Wand</span></div><div class="btn jump" data-pad="jump" data-act="jump">' + ICON.jump + '<span>Jump</span></div><div class="btn fire" data-pad="fire" data-act="fire">' + ICON.fire + '<span>Fire</span></div>');
+    padsLayout = loadPads();
+    applyPads(padsLayout);
     $('#bUp').onclick = openUpgrades;
     $('#bPause').onclick = () => { sfx('click'); pause(); };
     const mute = $('#bMute');
@@ -191,9 +285,51 @@ export const ui = {
       }
       return best;
     };
-    pads.addEventListener('pointerdown', (e) => { e.preventDefault(); audio.unlock(); fingers.set(e.pointerId, at(e.clientX, e.clientY)); sync(); });
-    window.addEventListener('pointermove', (e) => { if (fingers.has(e.pointerId)) { fingers.set(e.pointerId, at(e.clientX, e.clientY)); sync(); } });
-    for (const n of ['pointerup', 'pointercancel'] as const) window.addEventListener(n, (e) => { if (fingers.delete(e.pointerId)) sync(); });
+    // Drag-to-move when in Edit Controls mode.
+    let drag: { id: PadId; pid: number; dx: number; dy: number } | null = null;
+    for (const b of btns) {
+      b.addEventListener('pointerdown', (e) => {
+        if (screen !== 'controls' || !draftPads) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const id = b.dataset.pad as PadId;
+        pickedPad = id;
+        syncPick();
+        const pt = stagePoint(e);
+        const sz = Math.round(PAD_BASE[id] * draftPads[id].s);
+        const cx = (parseFloat(b.style.left) || 0) + sz / 2;
+        const cy = (parseFloat(b.style.top) || 0) + sz / 2;
+        drag = { id, pid: e.pointerId, dx: cx - pt.x, dy: cy - pt.y };
+        b.classList.add('dragging');
+        try { b.setPointerCapture(e.pointerId); } catch { /* synthetic event */ }
+      });
+    }
+    window.addEventListener('pointermove', (e) => {
+      if (drag && e.pointerId === drag.pid && screen === 'controls' && draftPads) {
+        const pt = stagePoint(e);
+        const { w, h } = stageSize();
+        const p = draftPads[drag.id];
+        const half = Math.round(PAD_BASE[drag.id] * p.s) / 2;
+        const m = 8;
+        const cx = Math.max(m + half, Math.min(w - m - half, pt.x + drag.dx));
+        const cy = Math.max(m + half, Math.min(h - m - half, pt.y + drag.dy));
+        p.x = cx / w;
+        p.y = cy / h;
+        applyPads(draftPads);
+        return;
+      }
+      if (fingers.has(e.pointerId)) { fingers.set(e.pointerId, at(e.clientX, e.clientY)); sync(); }
+    });
+    for (const n of ['pointerup', 'pointercancel'] as const) {
+      window.addEventListener(n, (e) => {
+        if (drag && e.pointerId === drag.pid) {
+          document.querySelector('#pads .btn.dragging')?.classList.remove('dragging');
+          drag = null;
+        }
+        if (fingers.delete(e.pointerId)) sync();
+      });
+    }
+    pads.addEventListener('pointerdown', (e) => { if (screen !== 'play') return; e.preventDefault(); audio.unlock(); fingers.set(e.pointerId, at(e.clientX, e.clientY)); sync(); });
     window.addEventListener('contextmenu', (e) => e.preventDefault());
 
     window.addEventListener('pointerdown', (e) => {
@@ -209,6 +345,7 @@ export const ui = {
         else if (e.code === 'Escape' || e.code === 'KeyP') pause();
         else if (e.code === 'KeyM') $('#bMute').click();
       } else if (screen === 'grimoire' && (e.code === 'KeyU' || e.code === 'Escape')) closeGrimoire();
+      else if (screen === 'controls' && e.code === 'Escape') saveControls();
       else if (screen === 'pause' && (e.code === 'Escape' || e.code === 'KeyP')) resume();
       else if (e.code === 'Enter' && document.activeElement === document.body) (document.querySelector('#' + (screen === 'end' ? 'card' : screen === 'wait' ? 'none' : screen) + ' .big') as HTMLElement | null)?.click();
     });
@@ -296,5 +433,6 @@ export const ui = {
     card(VICTORY, () => { hooks.quit(); map(); }, '<dl><div><dt>Defeated</dt><dd>' + r.kills + '</dd></div><div><dt>Petrified</dt><dd>' + r.stoned + '</dd></div><div><dt>Level</dt><dd>' + r.lv + '</dd></div><div><dt>Time</dt><dd>' + m + ':' + String(Math.floor(r.time % 60)).padStart(2, '0') + '</dd></div></dl>');
     setScreen('end');
   },
+  layoutPads(): void { applyPads(screen === 'controls' && draftPads ? draftPads : padsLayout); },
   get screen(): string { return screen; },
 };

@@ -61,3 +61,46 @@ export function takeWand(id: WandId): 'bought' | 'equipped' | 'no' {
   return 'bought';
 }
 export type { FoeType };
+
+export type PadId = 'left' | 'right' | 'jump' | 'wand' | 'fire';
+export interface PadPos { x: number; y: number; s: number }
+export type PadLayout = Record<PadId, PadPos>;
+
+const PAD_KEY = 'dark-gnome-pads';
+export const PAD_BASE: Record<PadId, number> = { left: 74, right: 74, jump: 74, wand: 80, fire: 98 };
+export const PAD_NAME: Record<PadId, string> = { left: 'Left', right: 'Right', jump: 'Jump', wand: 'Wand', fire: 'Fire' };
+
+export const defaultPads = (): PadLayout => ({
+  left: { x: 0.07, y: 0.855, s: 1 },
+  right: { x: 0.175, y: 0.855, s: 1 },
+  jump: { x: 0.90, y: 0.56, s: 1 },
+  wand: { x: 0.79, y: 0.855, s: 1 },
+  fire: { x: 0.92, y: 0.84, s: 1 },
+});
+
+const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
+
+export function loadPads(): PadLayout {
+  const def = defaultPads();
+  try {
+    const raw = JSON.parse(localStorage.getItem(PAD_KEY) || 'null') as Partial<Record<PadId, Partial<PadPos>>> | null;
+    if (!raw || typeof raw !== 'object') return def;
+    for (const id of Object.keys(def) as PadId[]) {
+      const p = raw[id];
+      if (!p || typeof p !== 'object') continue;
+      if (typeof p.x === 'number' && Number.isFinite(p.x)) def[id].x = clamp(p.x, 0, 1);
+      if (typeof p.y === 'number' && Number.isFinite(p.y)) def[id].y = clamp(p.y, 0, 1);
+      if (typeof p.s === 'number' && Number.isFinite(p.s)) def[id].s = Math.round(clamp(p.s, 0.7, 1.4) * 10) / 10;
+    }
+  } catch { /* storage blocked */ }
+  return def;
+}
+
+export function savePads(l: PadLayout): void {
+  try { localStorage.setItem(PAD_KEY, JSON.stringify(l)); } catch { /* storage blocked */ }
+}
+
+export function resetPads(): PadLayout {
+  try { localStorage.removeItem(PAD_KEY); } catch { /* storage blocked */ }
+  return defaultPads();
+}
