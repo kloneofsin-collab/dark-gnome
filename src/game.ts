@@ -122,8 +122,10 @@ export class Play extends Phaser.Scene {
     // the drop between ledges fades to black instead of showing where the backdrop ends
     if (T.world !== 2 && T.world !== 4) {
       const pit = this.add.graphics().setDepth(8.8);
-      pit.fillGradientStyle(0x04060b, 0x04060b, 0x04060b, 0x04060b, 0, 0, 1, 1).fillRect(-40, 720, L.length + 80, 130);
-      pit.fillStyle(0x04060b, 1).fillRect(-40, 850, L.length + 80, 200);
+      const low = Math.max(...L.ground.filter((g) => !g[3]).map((g) => g[2]), 760);
+      const pitY = Math.max(780, low + 28);
+      pit.fillGradientStyle(0x04060b, 0x04060b, 0x04060b, 0x04060b, 0, 0, 1, 1).fillRect(-40, pitY, L.length + 80, 130);
+      pit.fillStyle(0x04060b, 1).fillRect(-40, pitY + 130, L.length + 80, 280);
     }
     if (T.world === 2) for (const [d, a, f] of [[8.7, 1, 0], [13, 0.62, 1]]) this.water.push(this.add.tileSprite(-20, 824 + f * 14, L.length + 40, 100, 'water').setOrigin(0).setTileScale(0.5 + f * 0.1).setDepth(d).setAlpha(a));
     const mist = Phaser.Display.Color.HexStringToColor(T.mist).color;
@@ -142,7 +144,10 @@ export class Play extends Phaser.Scene {
         this.canvasImage('g' + i + '_' + s, groundCanvas(e - s, WORLD_H - y + 20, T, i * 31 + s + this.level * 7, s === a, e === b), s - PAD, y - PAD, 10);
       }
     });
-    L.plats.forEach(([x, y, pw], i) => this.canvasImage('p' + i, (T.world === 0 ? platformCanvas : ledgeCanvas)(pw, T, i * 13 + 5), x - PAD, y - PAD, 9.5));
+    L.plats.forEach(([x, y, pw], i) => {
+      const drop = this.supportDrop(x, y, pw);
+      this.canvasImage('p' + i, (T.world === 0 ? platformCanvas : ledgeCanvas)(pw, T, i * 13 + 5, drop), x - PAD, y - PAD, 9.5);
+    });
     this.decorate();
 
     const mkEm = (k: string, tex: string, tint: number[], life: number, sp: number, sc: number, g: number, add: boolean, a = 1): void => {
@@ -184,6 +189,20 @@ export class Play extends Phaser.Scene {
     ui.levelStart(this.level, this.cp >= 0);
     this.pushHud();
     this.cameras.main.fadeIn(450, 0, 0, 0);
+  }
+
+  /** Distance from a platform down to the nearest surface under its middle, or null over a gap. */
+  private supportDrop(x: number, y: number, pw: number): number | null {
+    const cx = x + pw / 2;
+    let best = Infinity;
+    for (const g of this.L.ground) {
+      if (cx >= g[0] && cx <= g[1] && g[2] > y + 24) best = Math.min(best, g[2]);
+    }
+    for (const q of this.L.plats) {
+      if (q[0] === x && q[1] === y) continue;
+      if (cx >= q[0] && cx <= q[0] + q[2] && q[1] > y + 24) best = Math.min(best, q[1]);
+    }
+    return best === Infinity ? null : best - y;
   }
 
   private canvasImage(key: string, c: HTMLCanvasElement, x: number, y: number, depth: number): void {

@@ -481,8 +481,10 @@ export function buildWorld(scene: Phaser.Scene, T: Theme, lv: number): void {
 }
 
 /* ---------- things you stand on ---------- */
-export function ledgeCanvas(w: number, T: Theme, seed: number): HTMLCanvasElement {
-  const tall = T.world === 3 ? 150 : T.world === 2 ? 120 : 96;
+export function ledgeCanvas(w: number, T: Theme, seed: number, drop: number | null = null): HTMLCanvasElement {
+  const rooted = drop != null && drop > 28 && drop <= 460;
+  const base = T.world === 3 ? 150 : T.world === 2 ? 120 : 96;
+  const tall = rooted ? Math.max(base, drop! + 18) : base;
   const { c, x } = mk(w + PAD * 2, tall + PAD, 1.5);
   const r = rng(seed);
   x.translate(PAD, PAD);
@@ -509,14 +511,15 @@ export function ledgeCanvas(w: number, T: Theme, seed: number): HTMLCanvasElemen
       line(x, [[6, 2], [w * 0.5, -2], [w - 6, 2]], rgba('#d8f08a', 0.35), 2);
     } else {
       // plank jetty on sunken pilings, moss hanging off the boards
-      for (const a of [16, w - 24]) { line(x, [[a + 4, 12], [a + 6, tall - 6]], '#241f16', 9); line(x, [[a + 2, 12], [a + 3, tall - 8]], rgba('#8a7a50', 0.35), 2); }
+      const pile = rooted ? drop! + 8 : tall - 6;
+      for (const a of [16, w - 24]) { line(x, [[a + 4, 12], [a + 6, pile]], '#241f16', 9); line(x, [[a + 2, 12], [a + 3, pile - 2]], rgba('#8a7a50', 0.35), 2); }
       poly(x, [[2, 13], [w - 2, 13], [w - 5, 22], [5, 22]], '#241f16');
       for (let a = 0; a < w - 4; a += 19) poly(x, [[a + 0.5, 0], [Math.min(w, a + 18), r() * 2], [Math.min(w, a + 18), 14 + r() * 2], [a + 0.5, 14]], mix('#6a5c40', r() > 0.5 ? '#000000' : '#c8c090', r() * 0.22));
       line(x, [[0, 1], [w, 1]], rgba('#e8f0b0', 0.22), 2);
       for (let i = 0; i < w / 7; i++) { const a = r() * w; line(x, [[a, 14], [a + (r() - 0.5) * 6, 22 + r() * 40]], mix(T.moss, '#0c1408', r() * 0.4), 2.4); }
     }
   } else if (T.world === 3) {
-    if (kind === 1) {
+    if (kind === 1 || !rooted) {
       // twisted fae branch, curling up at the tips, hung with vines
       x.lineCap = 'round';
       line(x, [[-6, 12], [w * 0.3, 4], [w * 0.7, 5], [w + 6, 10]], '#3a2248', 16);
@@ -526,9 +529,12 @@ export function ledgeCanvas(w: number, T: Theme, seed: number): HTMLCanvasElemen
       for (let i = 0; i < w / 26; i++) { const a = 14 + r() * (w - 28); const h = 40 + r() * 80; line(x, [[a, 12], [a + 6, 12 + h * 0.5], [a - 2, 12 + h]], '#3f7a52', 2.6); oval(x, a - 2, 14 + h, 4, 6, '#7ad89a'); }
       for (let i = 0; i < 4; i++) oval(x, 20 + r() * (w - 40), 2, 5, 3, '#ff9ae0');
     } else {
-      // broad glowing toadstool cap on a pale stalk that roots into the ground below
-      line(x, [[w / 2, 24], [w / 2 - 4, tall - 6]], '#c8a8d8', 18);
-      line(x, [[w / 2 - 5, 30], [w / 2 - 8, tall - 8]], rgba('#ffffff', 0.25), 3);
+      // broad glowing toadstool cap on a pale stalk rooted into the ground below
+      const foot = drop! + 8;
+      line(x, [[w / 2, 24], [w / 2 - 3, foot]], '#c8a8d8', 20);
+      line(x, [[w / 2 - 5, 30], [w / 2 - 7, foot - 4]], rgba('#ffffff', 0.25), 3);
+      oval(x, w / 2, foot, 28, 10, '#3a2450');
+      oval(x, w / 2, foot - 2, 18, 6, '#6a4a78');
       blob(x, [[-12, 14], [4, 0], [w * 0.5, -5], [w - 4, 0], [w + 12, 14], [w * 0.8, 32], [w * 0.2, 32]], vgrad(x, -4, 32, seed % 2 ? '#e870b8' : '#8a7af0', seed % 2 ? '#6a2060' : '#352a7a'));
       for (let i = 1; i < w / 15; i++) line(x, [[i * 15, 22], [w / 2 + (i * 15 - w / 2) * 0.72, 32]], rgba('#ffffff', 0.18), 1.6);
       for (let i = 0; i < w / 26; i++) oval(x, 14 + r() * (w - 28), 5 + r() * 9, 6 + r() * 4, 3 + r() * 2, '#fff0fa');
@@ -537,7 +543,8 @@ export function ledgeCanvas(w: number, T: Theme, seed: number): HTMLCanvasElemen
     }
   } else if (T.world === 4) {
     // upper tree-house walkway: planks on brackets, rope rail beneath, lantern hook
-    for (const a of [14, w - 22]) { line(x, [[a + 4, 14], [a + 4, 50]], '#4e3018', 8); line(x, [[a + 4, 48], [a + (a < w / 2 ? 30 : -22), 16]], '#4e3018', 6); }
+    const post = rooted ? drop! + 6 : 50;
+    for (const a of [14, w - 22]) { line(x, [[a + 4, 14], [a + 4, post]], '#4e3018', 8); line(x, [[a + 4, Math.min(post, 48)], [a + (a < w / 2 ? 30 : -22), 16]], '#4e3018', 6); }
     poly(x, [[2, 13], [w - 2, 13], [w - 5, 22], [5, 22]], '#4e3018');
     for (let a = 0; a < w - 4; a += 19) poly(x, [[a + 0.5, 0], [Math.min(w, a + 18), 0], [Math.min(w, a + 18), 14 + r() * 2], [a + 0.5, 14]], mix('#b88a54', r() > 0.5 ? '#000000' : '#ffe0a0', r() * 0.24));
     line(x, [[0, 1], [w, 1]], rgba('#fff0c8', 0.55), 2);

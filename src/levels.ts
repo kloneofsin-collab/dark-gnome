@@ -51,6 +51,18 @@ function arena(name: string, place: string, boss: FoeType, plats: [number, numbe
   };
 }
 
+
+/** Raise a whole level so its lowest floor stays inside the phone-landscape view. */
+function lift(L: LevelDef, dy: number): LevelDef {
+  for (const g of L.ground) g[2] -= dy;
+  for (const q of L.plats) q[1] -= dy;
+  for (const f of L.foes) if (f[2] != null) f[2] -= dy;
+  for (const q of L.shards) q[1] -= dy;
+  for (const q of L.hearts) q[1] -= dy;
+  for (const q of L.thorns) q[2] -= dy;
+  return L;
+}
+
 export const LEVELS: LevelDef[] = [
   // ---- World 1: Dark Forest. Rolling floor, root stairways, hollow logs, a climb into the canopy and back down. ----
   route('The Whispering Mire', 'Dark forest outskirts', [
@@ -77,12 +89,12 @@ export const LEVELS: LevelDef[] = [
   arena('The Warden\'s Clearing', 'Mini-boss: Sir Brambleiron', 'boss', [[330, 630, 210], [1360, 630, 210], [845, 545, 210]]),
 
   // ---- World 2: Dark Caves. A descent under the roots, cavern shelves, stone bridges over chasms, a climb out. ----
-  route('Crystal Descent', 'The first dark below the roots', [
+  lift(route('Crystal Descent', 'The first dark below the roots', [
     'g640 p280:125:190 * bat@480:220 crawler@540 n70 g420 bat@180:230 crawler@320 n70 g520 crawler@240',
     '_170 g620 p160:130:190 * lurker@380 bat@500:250 _180 p640:120:170 * n60 g680 c@90 crawler@280 p260:130:190 p500:250:190 * + bat@420:300 crawler@560',
     'u80 g420 lurker@260 _190 p430:115:180 * g380 bat@180:230 crawler@280 _170 n80 g820 c@90 p240:130:200 crawler^ lurker@420 p520:250:190 * bat@650:250 crawler@700',
     '_180 u60 g420 t@180:90 crawler@340 _180 n60 g1150 p250:130:200 + bat@420:240 lurker@450 p520:250:200 * crawler@650 bat@700:300 lurker@830',
-  ].join(' ')),
+  ].join(' ')), 200),
   route('The Echoing Galleries', 'Ledge above ledge above ledge', [
     'g760 p220:130:200 * p470:255:200 bat@560:340 crawler@560 p170:380:190 * + lurker@660',
     '_190 p800:125:180 u60 g480 crawler@250 p140:130:200 crawler^ p380:255:180 * bat@240:320 _200 p500:125:190 * n60 g880 c@90 lurker@320 p250:130:200 p490:255:200 crawler^ p730:380:180 * bat@610:260 crawler@730',

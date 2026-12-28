@@ -356,6 +356,13 @@ export function groundCanvas(w: number, d: number, T: Theme, seed: number, endL 
       line(x, pts.map((q) => [q[0] - 1.4, q[1]] as P), rgba('#7d6748', 0.35), 1.2);
     }
   }
+  if (T.world === 1) {
+    // bright rim so the cave floor reads clearly against pits and the dark below
+    line(x, [[0, 2], [w, 2]], '#d7ecff', 3.2);
+    line(x, [[0, 6], [w, 6]], rgba('#8fd0ff', 0.35), 5);
+    if (endL) line(x, [[2, 2], [3, 46]], rgba('#cfe8ff', 0.7), 3);
+    if (endR) line(x, [[w - 2, 2], [w - 3, 46]], rgba('#cfe8ff', 0.7), 3);
+  }
   if (T.world === 1) for (let i = 0; i < w / 150; i++) { const px = 30 + r() * (w - 60); crystals(x, r, px, 40 + r() * d * 0.5, 16 + r() * 12, T.accent); }
   if (T.world === 5) for (let i = 0; i < w / 80; i++) {
     const px = r() * w;
@@ -390,8 +397,10 @@ export function groundCanvas(w: number, d: number, T: Theme, seed: number, endL 
   return c;
 }
 
-export function platformCanvas(w: number, T: Theme, seed: number): HTMLCanvasElement {
-  const { c, x } = mk(w + PAD * 2, 110 + PAD, 1.5);
+export function platformCanvas(w: number, T: Theme, seed: number, drop: number | null = null): HTMLCanvasElement {
+  const rooted = drop != null && drop > 28 && drop <= 440;
+  const reach = rooted ? drop! + 16 : 110;
+  const { c, x } = mk(w + PAD * 2, Math.max(110, reach) + PAD, 1.5);
   const r = rng(seed);
   x.translate(PAD, PAD);
   const kind = seed % 3;
@@ -400,16 +409,27 @@ export function platformCanvas(w: number, T: Theme, seed: number): HTMLCanvasEle
     x.lineCap = 'round';
     line(x, [[-8, 14], [w * 0.25, 8], [w * 0.6, 12], [w + 8, 6]], '#2a1d12', 22);
     line(x, [[-6, 8], [w * 0.25, 3], [w * 0.6, 7], [w + 6, 2]], '#5a4330', 6);
-    line(x, [[w * 0.35, 18], [w * 0.3, 50], [w * 0.38, 96]], '#241810', 11);
-    line(x, [[w * 0.72, 18], [w * 0.78, 44], [w * 0.7, 70]], '#241810', 8);
+    const rootEnd = rooted ? drop! + 6 : 96;
+    line(x, [[w * 0.35, 18], [w * 0.3, rootEnd * 0.55], [w * 0.38, rootEnd]], '#241810', 11);
+    line(x, [[w * 0.72, 18], [w * 0.78, rootEnd * 0.5], [w * 0.7, rooted ? rootEnd - 4 : 70]], '#241810', 8);
     for (let i = 0; i < 5; i++) line(x, [[10 + r() * (w - 20), 12], [6 + r() * (w - 12), 16 + r() * 6]], rgba('#a18358', 0.3), 1.2);
-  } else if (kind === 2) {
-    // broad shelf mushroom: pale stalk down into the moss, spotted cap
-    line(x, [[w / 2, 16], [w / 2 + 3, 104]], '#b8a888', 20);
-    line(x, [[w / 2 - 5, 20], [w / 2 - 3, 100]], rgba('#fff4dc', 0.35), 3);
+  } else if (kind === 2 && rooted) {
+    // broad shelf mushroom rooted into the ground below, spotted cap
+    const foot = drop! + 8;
+    line(x, [[w / 2, 16], [w / 2 + 2, foot]], '#b8a888', 22);
+    line(x, [[w / 2 - 5, 20], [w / 2 - 4, foot - 4]], rgba('#fff4dc', 0.35), 3);
+    oval(x, w / 2, foot, 26, 9, '#3a2a18');
+    oval(x, w / 2, foot - 2, 18, 6, '#4a6230');
     blob(x, [[-8, 12], [8, 1], [w * 0.5, -4], [w - 8, 1], [w + 8, 12], [w * 0.78, 26], [w * 0.22, 26]], vgrad(x, -4, 26, '#9a5a3a', '#3a1e14'));
     for (let i = 0; i < w / 28; i++) oval(x, 14 + r() * (w - 28), 5 + r() * 8, 5 + r() * 4, 3, '#f0dcc0');
     line(x, [[4, 3], [w * 0.5, -2], [w - 4, 3]], rgba('#ffe8c8', 0.4), 2);
+  } else if (kind === 2) {
+    // too high, or over a gap: a mossy bough instead of a floating mushroom
+    x.lineCap = 'round';
+    line(x, [[-10, 10], [w * 0.3, 3], [w * 0.7, 4], [w + 10, 9]], '#2a1d12', 18);
+    line(x, [[-8, 6], [w * 0.3, 0], [w * 0.7, 1], [w + 8, 5]], '#6a5038', 5);
+    line(x, [[w * 0.2, 12], [w * 0.16, 46]], '#241810', 6);
+    line(x, [[w * 0.78, 12], [w * 0.84, 40]], '#241810', 5);
   } else {
     // fallen, moss-eaten log
     blob(x, [[-5, 4], [w * 0.3, 0], [w * 0.7, 0], [w + 5, 3], [w + 5, 22], [w * 0.6, 28], [w * 0.3, 26], [-5, 22]], vgrad(x, 0, 28, '#5a4630', '#170f0a'));
@@ -421,7 +441,7 @@ export function platformCanvas(w: number, T: Theme, seed: number): HTMLCanvasEle
       line(x, [[px, 20], [px + (r() - 0.5) * 12, 34], [px + (r() - 0.5) * 14, 40 + r() * 26]], rgba('#1c140d', 0.95), 2.2);
     }
   }
-  if (kind !== 2) for (let i = 0; i < w / 4; i++) {
+  if (kind !== 2 || !rooted) for (let i = 0; i < w / 4; i++) {
     const px = 4 + r() * (w - 8);
     oval(x, px, 4, 6 + r() * 6, 2.5 + r() * 3.5, mix(T.moss, '#0c1208', 0.3 + r() * 0.35));
     line(x, [[px, 3], [px + (r() - 0.5) * 6, -3 - r() * 7]], mix(T.moss, '#c8dc8a', r() * 0.35), 1.3);
