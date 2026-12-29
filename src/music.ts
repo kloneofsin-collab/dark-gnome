@@ -1,4 +1,4 @@
-/** Procedural score for Dark Gnome. Every note is synthesised, so there are no audio files to license. */
+/** Procedural score for Dark Gnome. Kept as a fallback when a recorded music file cannot be loaded. */
 
 export type TrackId = 'title' | 'forest' | 'caves' | 'swamps' | 'fairy' | 'village' | 'castle' | 'miniboss' | 'king' | 'victory' | 'defeat';
 
@@ -249,6 +249,18 @@ export class Score {
   private applyGain(t: number): void {
     const v = !this.enabled || this.paused ? 0 : 0.42;
     this.out.gain.setTargetAtTime(v, this.ac.currentTime, t);
+  }
+
+  /** Silence the synth score, e.g. while recorded music plays. */
+  hush(): void {
+    if (!this.voice) { this.current = null; return; }
+    const now = this.ac.currentTime;
+    const old = this.voice;
+    old.gain.cancelScheduledValues(now);
+    old.gain.setTargetAtTime(0, now, 0.3);
+    window.setTimeout(() => old.disconnect(), 2000);
+    this.voice = null;
+    this.current = null;
   }
 
   play(id: TrackId): void {

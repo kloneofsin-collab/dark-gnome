@@ -1,6 +1,7 @@
 import { audio, sfx } from './audio';
 import { Card, CLAIMED, LEVELS, ORBS, OrbDef, OrbId, PROLOGUE, STATS, StatId, STORY, VICTORY, WORLD_CARDS, WANDS, WandId, WORLDS, worldOf, XP_AT, MAX_LV } from './data';
 import { Act, input } from './input';
+import { MUSIC_CREDITS } from './credits';
 import { buyStat, defaultPads, fresh, G, load, loadPads, orbUnlocked, PAD_BASE, PAD_NAME, PadId, PadLayout, resetPads, save, savePads, statCost, takeWand, wipe } from './state';
 
 export const ART = import.meta.env.BASE_URL + 'dark-gnome-art.jpg';
@@ -22,7 +23,7 @@ const ICON = {
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string): T => document.querySelector(s) as T;
 let hooks: { play(level: number, cp?: number): void; quit(): void; pause(p: boolean): void; cp(): number; level(): number; heal(n: number): void; wide(force: boolean): void };
-let screen: 'title' | 'map' | 'wait' | 'card' | 'play' | 'pause' | 'grimoire' | 'controls' | 'end' = 'title';
+let screen: 'title' | 'map' | 'wait' | 'card' | 'play' | 'pause' | 'grimoire' | 'credits' | 'controls' | 'end' = 'title';
 let padsLayout: PadLayout = defaultPads();
 let draftPads: PadLayout | null = null;
 let pickedPad: PadId = 'jump';
@@ -61,7 +62,7 @@ function title(): void {
   audio.scene('title');
   const r = load();
   setScreen('title');
-  html('#title', '<img class="wash" src="' + ART + '" alt=""><button class="icon tpads" id="tPads" aria-label="Move buttons">' + ICON.move + '<span>Buttons</span></button><div class="art"><img src="' + ART + '" alt="The Dark Wizard Gnome, white-eyed in a crooked hat, standing in a dead forest"></div><div class="mist"></div><div class="mist two"></div><div class="copy"><h1>Dark Gnome</h1><h2>Conquest of the Hollow</h2><p>Six worlds, 24 levels, one exiled wizard. Burn a path to the Gnome King.</p><div class="row">' + (r ? '<button class="big" id="resume">Continue level ' + (r.level + 1) + '</button><button class="big ghost" id="levels">Levels</button><button class="big ghost" id="start">New game</button>' : '<button class="big" id="start">Begin the conquest</button>') + '</div><p class="keys">Move <kbd>A</kbd><kbd>D</kbd> Jump <kbd>W</kbd> Fire <kbd>J</kbd> Wand <kbd>K</kbd> Orbs <kbd>1</kbd>–<kbd>4</kbd> Upgrades <kbd>U</kbd></p></div>');
+  html('#title', '<img class="wash" src="' + ART + '" alt=""><button class="icon tpads" id="tPads" aria-label="Move buttons">' + ICON.move + '<span>Buttons</span></button><div class="art"><img src="' + ART + '" alt="The Dark Wizard Gnome, white-eyed in a crooked hat, standing in a dead forest"></div><div class="mist"></div><div class="mist two"></div><div class="copy"><h1>Dark Gnome</h1><h2>Conquest of the Hollow</h2><p>Six worlds, 24 levels, one exiled wizard. Burn a path to the Gnome King.</p><div class="row">' + (r ? '<button class="big" id="resume">Continue level ' + (r.level + 1) + '</button><button class="big ghost" id="levels">Levels</button><button class="big ghost" id="start">New game</button>' : '<button class="big" id="start">Begin the conquest</button>') + '</div><p class="keys">Move <kbd>A</kbd><kbd>D</kbd> Jump <kbd>W</kbd> Fire <kbd>J</kbd> Wand <kbd>K</kbd> Orbs <kbd>1</kbd>–<kbd>4</kbd> Upgrades <kbd>U</kbd></p><button class="linkish" id="tCredits">Music credits</button></div>');
   const begin = (): void => { wipe(); G.run = fresh(); seen.clear(); card(PROLOGUE, () => levelCard(0)); };
   $('#start').onclick = () => {
     wake();
@@ -71,6 +72,7 @@ function title(): void {
     }
   };
   $('#tPads').onclick = () => { audio.unlock(); sfx('click'); editControls(() => title()); };
+  $('#tCredits').onclick = () => { audio.unlock(); sfx('click'); credits(() => title()); };
   if (r) {
     $('#resume').onclick = () => { wake(); G.run = r; levelCard(r.level); };
     $('#levels').onclick = () => { wake(); G.run = r; map(); };
@@ -246,12 +248,23 @@ function saveControls(): void {
   back();
 }
 
+/** Music credits, opened from the title screen or the pause menu. */
+function credits(done: () => void): void {
+  const prev = screen;
+  setScreen('credits');
+  back = () => { setScreen(prev); done(); };
+  const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+  html('#credits', '<div class="book"><header><h2>Music credits</h2><button class="icon" id="cclose" aria-label="Close credits"><svg viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></button></header><div class="scroll"><p class="cintro">The music in Dark Gnome is pre-made music by these artists, used under the licenses below.</p><ol class="clist">' + MUSIC_CREDITS.map((c) => '<li><span class="cslot">' + esc(c.slot) + '</span><span class="cline">' + esc(c.note) + '</span><span class="clinks"><a href="' + esc(c.source) + '" target="_blank" rel="noopener noreferrer">Source</a> · <a href="' + esc(c.licenseUrl) + '" target="_blank" rel="noopener noreferrer">' + esc(c.license) + '</a></span></li>').join('') + '</ol><p class="cintro">The tracks were trimmed and converted to Ogg Opus for the game.</p></div></div>');
+  $('#cclose').onclick = () => { sfx('click'); back(); };
+}
+
 function showPause(): void {
   setScreen('pause');
-  html('#pause', '<div class="copy"><h2>Paused</h2><div class="col"><button class="big" id="res">Resume</button><button class="big ghost" id="editPads">Move buttons</button><button class="big ghost" id="music">Music: ' + (audio.musicOn ? 'On' : 'Off') + '</button><button class="big ghost" id="again">Restart level</button><button class="big ghost" id="quit">Level map</button></div></div>');
+  html('#pause', '<div class="copy"><h2>Paused</h2><div class="col"><button class="big" id="res">Resume</button><button class="big ghost" id="editPads">Move buttons</button><button class="big ghost" id="music">Music: ' + (audio.musicOn ? 'On' : 'Off') + '</button><button class="big ghost" id="pCredits">Music credits</button><button class="big ghost" id="again">Restart level</button><button class="big ghost" id="quit">Level map</button></div></div>');
   $('#res').onclick = resume;
   $('#editPads').onclick = () => { sfx('click'); editControls(() => showPause()); };
   $('#music').onclick = () => { audio.unlock(); const on = audio.toggleMusic(); $('#music').textContent = 'Music: ' + (on ? 'On' : 'Off'); sfx('click'); };
+  $('#pCredits').onclick = () => { sfx('click'); credits(() => showPause()); };
   $('#again').onclick = () => enter(hooks.level());
   $('#quit').onclick = () => { save(); hooks.quit(); map(); };
 }
@@ -368,6 +381,7 @@ export const ui = {
         else if (e.code === 'Escape' || e.code === 'KeyP') pause();
         else if (e.code === 'KeyM') $('#bMute').click();
       } else if (screen === 'grimoire' && (e.code === 'KeyU' || e.code === 'Escape')) closeGrimoire();
+      else if (screen === 'credits' && e.code === 'Escape') { sfx('click'); back(); }
       else if (screen === 'controls' && e.code === 'Escape') saveControls();
       else if (screen === 'pause' && (e.code === 'Escape' || e.code === 'KeyP')) resume();
       else if (e.code === 'Enter' && document.activeElement === document.body) (document.querySelector('#' + (screen === 'end' ? 'card' : screen === 'wait' ? 'none' : screen) + ' .big') as HTMLElement | null)?.click();

@@ -16,7 +16,7 @@ svg { width:1.4em; height:1.4em; display:block; }
 .ready #load { display:none; } body[data-screen=wait] #load { display:grid; z-index:21; background:var(--bg); font-size:40px; color:#f3ecd8; }
 
 .screen { display:none; z-index:20; overflow:hidden; background:var(--bg); }
-body[data-screen=title] #title, body[data-screen=card] #card, body[data-screen=end] #card, body[data-screen=pause] #pause, body[data-screen=grimoire] #grimoire, body[data-screen=map] #map, body[data-screen=controls] #controls { display:flex; }
+body[data-screen=title] #title, body[data-screen=card] #card, body[data-screen=end] #card, body[data-screen=pause] #pause, body[data-screen=grimoire] #grimoire, body[data-screen=credits] #credits, body[data-screen=map] #map, body[data-screen=controls] #controls { display:flex; }
 .wash { position:absolute; inset:-6%; width:112%; height:112%; object-fit:cover; filter:blur(26px) brightness(.55); }
 h1,h2,h3 { font-family:"Pirata One",serif; font-weight:400; text-wrap:balance; }
 .copy { position:relative; z-index:3; }
@@ -254,3 +254,18 @@ body[data-screen=play] #story.show { opacity:1; transform:translateX(-50%); }
 #splash .enter { margin-top:clamp(22px,calc(8*var(--vh,1vh)),64px); font:700 clamp(20px,calc(5*var(--vh,1vh)),28px)/1.2 Alegreya,Georgia,serif; color:#f3ecd8; letter-spacing:.04em; text-shadow:0 2px 10px #000; animation:enterPulse 1.8s ease-in-out infinite; }
 @keyframes enterPulse { 0%,100% { opacity:.62; } 50% { opacity:1; } }
 @media (prefers-reduced-motion:reduce) { #splash .enter { animation:none; } }
+
+/* Music credits */
+#credits { background:rgba(4,6,10,.88); align-items:center; justify-content:center; padding:calc(10px + var(--s-t)) calc(12px + var(--s-r)) calc(10px + var(--s-b)) calc(12px + var(--s-l)); }
+#credits .scroll { display:block; }
+.cintro { color:var(--dim); font-size:16px; margin:0 0 8px; }
+.clist { list-style:none; margin:0; padding:0; display:grid; gap:6px; }
+.clist li { display:grid; grid-template-columns:170px 1fr auto; gap:4px 14px; align-items:baseline; padding:7px 12px; border-radius:6px; background:#1a2028; font-size:16px; line-height:1.35; }
+.cslot { color:var(--ember); font-weight:700; }
+.cline { color:#e6e1cf; }
+.clinks { white-space:nowrap; font-size:15px; }
+.clinks a { color:#c5f3ff; }
+.linkish { margin-top:10px; padding:4px 0; border:0; background:none; color:#c5f3ff; font:400 16px Alegreya,serif; text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
+.short .clist li { font-size:15px; padding:5px 10px; }
+.short #credits .book h2 { font-size:26px; }
+@media (max-width:700px) { .clist li { grid-template-columns:1fr; } }

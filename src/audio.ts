@@ -1,11 +1,16 @@
-/** All sound is synthesised: no audio files. */
+/** Sound effects and the wind bed are synthesised; music plays recorded tracks (tracks.ts), with the synth score as a fallback. */
 import { Score, TrackId } from './music';
+import { FileMusic } from './tracks';
 let ac: AudioContext | null = null;
 let master: GainNode;
 let music: GainNode;
 let noiseBuf: AudioBuffer;
 let muted = false;
 let score: Score | null = null;
+let files: FileMusic | null = null;
+/** The track the game wants, and whether the synth fallback is playing it. */
+let wanted: TrackId | null = 'title';
+let synth = false;
 let pending: TrackId | null = 'title';
 let held = false;
 let hidden = document.hidden;
@@ -52,7 +57,20 @@ function init(): void {
   lfo.start();
   score = new Score(ac, music, noiseBuf);
   score.setPaused(held);
-  if (pending) score.play(pending);
+  files = new FileMusic(ac, music);
+  files.setPaused(held);
+  files.onFail = (id) => {
+    if (id !== wanted || !score) return;
+    synth = true;
+    score.play(id);
+  };
+  files.onReady = (id) => {
+    // A recorded track arrived after the synth fallback started: hand over to the recording.
+    if (id === wanted && synth && files) { synth = false; score?.hush(); files.play(id); }
+  };
+  // Title first so it starts quickly; the other tracks load lazily when first needed.
+  void files.load('title');
+  if (pending) cue(pending);
   if (hidden) void ac.suspend().catch(() => {});
 }
 
@@ -151,7 +169,16 @@ const WORLD_TRACKS: TrackId[] = ['forest', 'caves', 'swamps', 'fairy', 'village'
 
 function cue(id: TrackId): void {
   pending = id;
-  if (score) score.play(id);
+  wanted = id;
+  if (!files || !score) return;
+  if (files.source(id) === 'synth') {
+    synth = true;
+    files.stopFiles();
+    score.play(id);
+    return;
+  }
+  if (synth) { synth = false; score.hush(); }
+  files.play(id);
 }
 
 export const audio = {
@@ -161,15 +188,18 @@ export const audio = {
     if (boss) cue(level >= 23 ? 'king' : 'miniboss');
     else cue(WORLD_TRACKS[w] ?? 'forest');
   },
-  get track(): TrackId | null { return score ? score.track : pending; },
-  get musicOn(): boolean { return score ? score.musicOn : (() => { try { return localStorage.getItem('dark-gnome-music') !== '0'; } catch { return true; } })(); },
+  get track(): TrackId | null { return files ? wanted : pending; },
+  /** Whether the current track is a recorded file, the synth fallback, or still loading. */
+  get musicSource(): 'file' | 'synth' | 'loading' | 'none' { if (!files || !wanted) return 'none'; return synth ? 'synth' : files.source(wanted); },
+  get musicPlaying(): boolean { return !!files && files.playing; },
+  get musicOn(): boolean { return files ? files.musicOn : (() => { try { return localStorage.getItem('dark-gnome-music') !== '0'; } catch { return true; } })(); },
   toggleMusic(): boolean {
-    const on = !(score ? score.musicOn : audio.musicOn);
-    if (score) score.setMusic(on);
+    const on = !audio.musicOn;
+    if (files) { files.setMusic(on); score?.setMusic(on); }
     else { try { localStorage.setItem('dark-gnome-music', on ? '1' : '0'); } catch { /* storage blocked */ } }
     return on;
   },
-  hold(h: boolean): void { held = h; score?.setPaused(h); },
+  hold(h: boolean): void { held = h; score?.setPaused(h); files?.setPaused(h); },
 
   unlock(): void {
     try { init(); } catch { return; }
