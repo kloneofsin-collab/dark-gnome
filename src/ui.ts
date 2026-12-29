@@ -3,7 +3,7 @@ import { Card, CLAIMED, LEVELS, ORBS, OrbDef, OrbId, PROLOGUE, STATS, StatId, ST
 import { Act, input } from './input';
 import { buyStat, defaultPads, fresh, G, load, loadPads, orbUnlocked, PAD_BASE, PAD_NAME, PadId, PadLayout, resetPads, save, savePads, statCost, takeWand, wipe } from './state';
 
-const ART = import.meta.env.BASE_URL + 'dark-gnome-art.jpg';
+export const ART = import.meta.env.BASE_URL + 'dark-gnome-art.jpg';
 const I = (d: string): string => '<svg viewBox="0 0 24 24" aria-hidden="true">' + d + '</svg>';
 const ICON = {
   left: I('<path d="M15 4 7 12l8 8" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>'),

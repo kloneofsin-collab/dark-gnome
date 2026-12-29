@@ -224,6 +224,17 @@ export class Score {
 
   get musicOn(): boolean { return this.enabled; }
 
+  /** Start scheduling immediately when the opening gesture unlocks audio. */
+  begin(): void {
+    if (this.voice && this.current) {
+      const now = this.ac.currentTime;
+      this.voice.gain.cancelScheduledValues(now);
+      this.voice.gain.setValueAtTime(0.0001, now);
+      this.voice.gain.linearRampToValueAtTime(TRACKS[this.current].gain, now + 0.35);
+    }
+    this.tick();
+  }
+
   setMusic(on: boolean): void {
     this.enabled = on;
     try { localStorage.setItem('dark-gnome-music', on ? '1' : '0'); } catch { /* storage blocked */ }

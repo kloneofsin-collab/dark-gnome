@@ -64,6 +64,10 @@ const ok = (name, v, extra = '') => {
 
     await p.goto(url);
     await p.waitForFunction(() => document.body.classList.contains('ready'));
+    if (await p.isVisible('#splash')) {
+      await p.touchscreen.tap(12, 12);
+      await p.waitForSelector('#splash', { state: 'detached' });
+    }
 
     // Title screen Move Buttons entry works
     ok('title has Move Buttons button', await p.isVisible('#tPads'));
@@ -169,6 +173,10 @@ const ok = (name, v, extra = '') => {
     // Reload and verify layout persists
     await p.reload();
     await p.waitForFunction(() => document.body.classList.contains('ready'));
+    if (await p.isVisible('#splash')) {
+      await p.touchscreen.tap(12, 12);
+      await p.waitForSelector('#splash', { state: 'detached' });
+    }
     await p.tap('#resume'); await p.waitForTimeout(80);
     await p.tap('#go'); await p.waitForTimeout(80);
     await p.tap('#go');

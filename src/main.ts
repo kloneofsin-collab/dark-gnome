@@ -11,6 +11,7 @@ import { input } from './input';
 import { audio } from './audio';
 import { G } from './state';
 import { ui } from './ui';
+import { initEntry, showEntry } from './splash';
 
 if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch');
 
@@ -57,6 +58,7 @@ async function wide(force: boolean): Promise<void> {
   }, 500);
 }
 measure();
+initEntry();
 
 class Boot extends Phaser.Scene {
   constructor() { super('boot'); }
@@ -73,7 +75,7 @@ class Boot extends Phaser.Scene {
         wide: (force) => void wide(force),
         heal: (n) => { if (game.scene.isActive('play')) play().p.hp += n; },
       });
-      document.body.classList.add('ready');
+      void showEntry().finally(() => document.body.classList.add('ready'));
     });
   }
 }

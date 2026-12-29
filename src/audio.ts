@@ -8,6 +8,8 @@ let muted = false;
 let score: Score | null = null;
 let pending: TrackId | null = 'title';
 let held = false;
+let hidden = document.hidden;
+let fadedIn = false;
 try { muted = localStorage.getItem('dark-gnome-muted') === '1'; } catch { /* storage blocked */ }
 
 function init(): void {
@@ -21,8 +23,9 @@ function init(): void {
   master.connect(comp);
   comp.connect(ac.destination);
   music = ac.createGain();
-  music.gain.value = 1;
+  music.gain.value = 0;
   music.connect(master);
+  ac.addEventListener('statechange', startFade);
   noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
   const d = noiseBuf.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -50,6 +53,24 @@ function init(): void {
   score = new Score(ac, music, noiseBuf);
   score.setPaused(held);
   if (pending) score.play(pending);
+  if (hidden) void ac.suspend().catch(() => {});
+}
+
+/** Fade the music in once, when the browser actually allows the context to run. */
+function startFade(): void {
+  if (!ac || fadedIn || ac.state !== 'running') return;
+  fadedIn = true;
+  const now = ac.currentTime;
+  music.gain.cancelScheduledValues(now);
+  music.gain.setValueAtTime(0, now);
+  music.gain.linearRampToValueAtTime(1, now + 0.35);
+  score?.begin();
+}
+
+function resumeContext(): void {
+  if (!ac || hidden || ac.state === 'running' || ac.state === 'closed') return;
+  try { void ac.resume().then(startFade, () => { /* blocked until a user gesture */ }); }
+  catch { /* blocked until a user gesture */ }
 }
 
 function tone(f0: number, f1: number, dur: number, type: OscillatorType, vol: number, at = 0, out: AudioNode = master): void {
@@ -150,7 +171,29 @@ export const audio = {
   },
   hold(h: boolean): void { held = h; score?.setPaused(h); },
 
-  unlock(): void { init(); if (ac && ac.state === 'suspended') void ac.resume(); },
+  unlock(): void {
+    try { init(); } catch { return; }
+    resumeContext();
+    startFade();
+  },
+  get running(): boolean { return !!ac && ac.state === 'running'; },
+  /** Give an allowed autoplay a moment to start before deciding whether to show the splash. */
+  async ready(ms = 250): Promise<boolean> {
+    if (!ac || hidden) return this.running;
+    const ctx = ac;
+    if (ctx.state !== 'running') {
+      await new Promise<void>((resolve) => {
+        const done = (): void => { window.clearTimeout(t); ctx.removeEventListener('statechange', changed); resolve(); };
+        const changed = (): void => { if (ctx.state === 'running') done(); };
+        const t = window.setTimeout(done, ms);
+        ctx.addEventListener('statechange', changed);
+      });
+    }
+    return this.running;
+  },
+  onRunning(fn: () => void): void {
+    if (ac) ac.addEventListener('statechange', () => { if (this.running) fn(); });
+  },
   mood(m: 'forest' | 'boss' | 'quiet', w = 0): void { if (m === 'quiet') cue('title'); else if (m === 'boss') cue(w >= 5 ? 'king' : 'miniboss'); else cue(WORLD_TRACKS[w] ?? 'forest'); },
   get muted(): boolean { return muted; },
   toggle(): boolean {
@@ -159,6 +202,6 @@ export const audio = {
     try { localStorage.setItem('dark-gnome-muted', muted ? '1' : '0'); } catch { /* storage blocked */ }
     return muted;
   },
-  hidden(h: boolean): void { if (ac) void (h ? ac.suspend() : ac.resume()); },
+  hidden(h: boolean): void { hidden = h; if (ac) { if (h) void ac.suspend().catch(() => {}); else resumeContext(); } },
   stop(): void { /* score timer lives with the page */ },
 };

@@ -4,6 +4,7 @@ const { spawn } = require('child_process');
 const path = require('path');
 const out = (f) => path.join(__dirname, f);
 const { audit } = require('./platforms.cjs');
+const { blockAudio } = require('./blocked-audio.cjs');
 const errs = [];
 let bad = 0;
 const ok = (name, v, extra = '') => { console.log((v ? 'PASS ' : 'FAIL ') + name + (extra !== '' ? '  ' + extra : '')); if (!v) bad++; };
@@ -17,6 +18,17 @@ const ok = (name, v, extra = '') => { console.log((v ? 'PASS ' : 'FAIL ') + name
     await new Promise((r) => setTimeout(r, 2500));
   }
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const enterSplash = async (p) => {
+    await p.waitForFunction(() => document.body.classList.contains('ready'));
+    if (await p.locator('#splash').count()) {
+      // The rotate prompt stays above the splash; rotating first is itself an interaction.
+      if (await p.isVisible('#splash')) {
+        if (await p.evaluate(() => document.body.classList.contains('touch'))) await p.touchscreen.tap(12, 12);
+        else await p.mouse.click(12, 12);
+        await p.waitForSelector('#splash', { state: 'detached' });
+      }
+    }
+  };
   const open = async (opts) => {
     const c = await b.newContext(opts);
     const p = await c.newPage();
@@ -28,6 +40,7 @@ const ok = (name, v, extra = '') => { console.log((v ? 'PASS ' : 'FAIL ') + name
     await p.waitForFunction(() => document.body.classList.contains('ready'));
     await p.waitForFunction(() => { const i = document.querySelector('#title .art img'); return i && i.complete && i.naturalWidth > 900; });
     await p.waitForTimeout(500);
+    await enterSplash(p);
     return p;
   };
   const S = (p, f, a) => p.evaluate(f, a);
@@ -52,6 +65,61 @@ const ok = (name, v, extra = '') => { console.log((v ? 'PASS ' : 'FAIL ') + name
   const pose = (p, x, y) => S(p, ([x, y]) => { const s = __dg.play(); s.p.x = x; s.p.y = y || s.floorAt(x, 0); s.p.vx = 0; s.p.face = 1; s.p.inv = 0; s.p.wandCd = 0; document.querySelector('#toast').classList.remove('show'); }, [x, y]);
 
   const camOn = () => { const s = __dg.play(); const c = s.p.x - s.cameras.main.scrollX; return c > s.view.w * 0.3 && c < s.view.w * 0.5; };
+
+  // ---- entry splash ----
+  {
+    const UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36';
+    const c = await b.newContext({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true, userAgent: UA });
+    await blockAudio(c);
+    const sp = await c.newPage();
+    sp.on('console', (m) => m.type() === 'error' && errs.push(m.text()));
+    sp.on('pageerror', (e) => errs.push(e.stack));
+    sp.on('requestfailed', (r) => errs.push('request failed ' + r.url()));
+    await sp.goto(url);
+    await sp.waitForFunction(() => document.body.classList.contains('ready'), null, { timeout: 60000 });
+    await until(sp, () => { const i = document.querySelector('#splash .art img'); return i && i.complete && i.naturalWidth > 900; }, null, 5000);
+    const before = await sp.evaluate(() => ({
+      visible: !!document.querySelector('#splash') && document.querySelector('#splash').getBoundingClientRect().width === innerWidth,
+      text: document.querySelector('#splash')?.textContent || '',
+      running: __dg.audio.running,
+      context: window.__audioContexts[0]?.state
+    }));
+    ok('splash appears when audio is blocked', before.visible && before.text.includes('Tap anywhere to enter') && !before.running && before.context === 'suspended', JSON.stringify(before));
+    await sp.waitForTimeout(200);
+    await sp.screenshot({ path: out('splash.png') });
+
+    // Tapping where a title button sits must only dismiss the splash.
+    const box = await sp.locator('#start').boundingBox();
+    await sp.touchscreen.tap(box ? box.x + box.width / 2 : 200, box ? box.y + box.height / 2 : 200);
+    const entered = await until(sp, () => !document.querySelector('#splash') && document.body.dataset.screen === 'title' && __dg.audio.track === 'title' && __dg.audio.running && window.__audioContexts[0]?.state === 'running', null, 5000);
+    await sp.waitForTimeout(150);
+    const after = await sp.evaluate(() => ({ screen: document.body.dataset.screen, track: __dg.audio.track, running: __dg.audio.running }));
+    ok('one tap starts title music and shows the title screen', entered && after.screen === 'title' && await sp.isVisible('#title'), JSON.stringify(after));
+
+    // Saved mute preferences survive entering through the splash.
+    await sp.evaluate(() => { localStorage.setItem('dark-gnome-music', '0'); localStorage.setItem('dark-gnome-muted', '1'); });
+    await sp.reload();
+    await sp.waitForFunction(() => document.body.classList.contains('ready'), null, { timeout: 60000 });
+    const silentSplash = await sp.isVisible('#splash');
+    await sp.touchscreen.tap(200, 195);
+    await until(sp, () => !document.querySelector('#splash'), null, 5000);
+    const silent = await sp.evaluate(() => ({ splash: !!document.querySelector('#splash'), screen: document.body.dataset.screen, musicOn: __dg.audio.musicOn, muted: __dg.audio.muted }));
+    ok('splash respects saved music and mute settings', silentSplash && !silent.splash && silent.screen === 'title' && !silent.musicOn && silent.muted, JSON.stringify(silent));
+    await c.close();
+  }
+
+  {
+    const ab = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'] });
+    try {
+      const c = await ab.newContext({ viewport: { width: 1280, height: 720 } });
+      const ap = await c.newPage();
+      ap.on('pageerror', (e) => errs.push(e.stack));
+      await ap.goto(url);
+      await ap.waitForFunction(() => document.body.classList.contains('ready'), null, { timeout: 60000 });
+      const auto = await ap.evaluate(() => ({ splash: !!document.querySelector('#splash'), running: __dg.audio.running, track: __dg.audio.track, screen: document.body.dataset.screen }));
+      ok('opening plays title music without splash when autoplay is allowed', auto.running && !auto.splash && auto.track === 'title' && auto.screen === 'title', JSON.stringify(auto));
+    } finally { await ab.close(); }
+  }
 
   // ---- desktop ----
   console.log('Desktop 1280x720');
@@ -178,7 +246,7 @@ const ok = (name, v, extra = '') => { console.log((v ? 'PASS ' : 'FAIL ') + name
   ok('gate opens level 3', await until(p, () => document.body.dataset.screen === 'card') && (await p.textContent('#card h2')) === 'The Bone Road');
   await p.keyboard.up('KeyD');
   await p.reload();
-  await p.waitForFunction(() => document.body.classList.contains('ready'));
+  await enterSplash(p);
   ok('progress survives a reload', (await p.textContent('#resume')).includes('level 3'));
   await p.click('#levels');
   ok('level select shows 24, locks the rest', await S(p, () => document.querySelectorAll('[data-level]').length === 24 && document.querySelectorAll('[data-level]:not(:disabled)').length === 3));
@@ -189,7 +257,7 @@ const ok = (name, v, extra = '') => { console.log((v ? 'PASS ' : 'FAIL ') + name
   // every level through the level select, everything unlocked
   await S(p, () => { __dg.G.run.max = 23; localStorage.setItem(Object.keys(localStorage).find((k) => localStorage[k].includes('"shards"')), JSON.stringify(__dg.G.run)); });
   await p.reload();
-  await p.waitForFunction(() => document.body.classList.contains('ready'));
+  await enterSplash(p);
   const loaded = [];
   const kinds = new Set();
   let actualMin = Infinity;
