@@ -1,13 +1,13 @@
 /** All sound is synthesised: no audio files. */
+import { Score, TrackId } from './music';
 let ac: AudioContext | null = null;
 let master: GainNode;
 let music: GainNode;
 let noiseBuf: AudioBuffer;
 let muted = false;
-let timer = 0;
-let mood: 'forest' | 'boss' | 'quiet' = 'quiet';
-let beat = 0;
-let next = 0;
+let score: Score | null = null;
+let pending: TrackId | null = 'title';
+let held = false;
 try { muted = localStorage.getItem('dark-gnome-muted') === '1'; } catch { /* storage blocked */ }
 
 function init(): void {
@@ -21,7 +21,7 @@ function init(): void {
   master.connect(comp);
   comp.connect(ac.destination);
   music = ac.createGain();
-  music.gain.value = 0.55;
+  music.gain.value = 1;
   music.connect(master);
   noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
   const d = noiseBuf.getChannelData(0);
@@ -47,7 +47,9 @@ function init(): void {
   wg.connect(music);
   wind.start();
   lfo.start();
-  timer = window.setInterval(tick, 120);
+  score = new Score(ac, music, noiseBuf);
+  score.setPaused(held);
+  if (pending) score.play(pending);
 }
 
 function tone(f0: number, f1: number, dur: number, type: OscillatorType, vol: number, at = 0, out: AudioNode = master): void {
@@ -84,39 +86,6 @@ function hiss(f0: number, f1: number, dur: number, vol: number, q = 0.8, at = 0,
   g.connect(master);
   s.start(t, Math.random() * 0.5);
   s.stop(t + dur + 0.02);
-}
-
-// one scale and root per world: minor, phrygian, tritone, whole tone, major, royal minor
-const SCALES = [[0, 3, 5, 7, 8, 12, 15, 19], [0, 1, 5, 7, 8, 12, 13, 20], [0, 3, 5, 6, 10, 12, 15, 18], [0, 2, 4, 6, 8, 12, 14, 18], [0, 2, 4, 7, 9, 12, 16, 19], [0, 2, 3, 7, 8, 12, 14, 19]];
-const ROOTS = [1, 0.84, 0.94, 1.12, 1.335, 1.06];
-let world = 0;
-function tick(): void {
-  if (!ac || ac.state !== 'running' || mood === 'quiet') return;
-  const step = mood === 'boss' ? 0.21 : 0.42;
-  if (next < ac.currentTime) next = ac.currentTime + 0.05;
-  while (next < ac.currentTime + 0.3) {
-    const at = next - ac.currentTime;
-    const b = beat % 16;
-    if (mood === 'boss') {
-      if (b % 4 === 0) tone(95, 38, 0.24, 'sine', 0.5, at, music);
-      if (b % 2 === 0) tone([55, 55, 65.4, 51.9][Math.floor(beat / 16) % 4] * ROOTS[world], 54 * ROOTS[world], 0.19, 'sawtooth', 0.09, at, music);
-      if (b === 6 || b === 13) tone(220 * [1, 1.19, 1.06, 0.94][Math.floor(beat / 16) % 4], 208, 0.5, 'triangle', 0.09, at, music);
-    } else {
-      if (b === 0) {
-        const r = [55, 55, 43.65, 49][Math.floor(beat / 16) % 4] * ROOTS[world];
-        tone(r, r, 6.4, 'sine', 0.2, at, music);
-        tone(r * 1.5, r * 1.49, 6.2, 'triangle', 0.045, at, music);
-        tone(r * 2.01, r * 2, 6.2, 'triangle', 0.04, at, music);
-      }
-      if (Math.random() < 0.34) {
-        const f = 110 * ROOTS[world] * Math.pow(2, SCALES[world][Math.floor(Math.random() * 8)] / 12) * (world === 1 ? 4 : 2);
-        tone(f, f * 0.995, 1.5, 'triangle', 0.055, at, music);
-        tone(f, f, 1.1, 'sine', 0.018, at + 0.3, music);
-      }
-    }
-    beat++;
-    next += step;
-  }
 }
 
 export type Sfx = 'ember' | 'hellfire' | 'seeker' | 'nova' | 'boom' | 'wand' | 'petrify' | 'shatter' | 'hit' | 'block' | 'hurt' | 'jump' | 'shard' | 'level' | 'upgrade' | 'deny' | 'click' | 'roar' | 'slam' | 'bossHit' | 'die' | 'checkpoint' | 'heal' | 'win' | 'warn' | 'gate';
@@ -157,9 +126,32 @@ export function sfx(n: Sfx): void {
   }
 }
 
+const WORLD_TRACKS: TrackId[] = ['forest', 'caves', 'swamps', 'fairy', 'village', 'castle'];
+
+function cue(id: TrackId): void {
+  pending = id;
+  if (score) score.play(id);
+}
+
 export const audio = {
+  scene(id: TrackId): void { cue(id); },
+  level(level: number, boss: boolean): void {
+    const w = Math.floor(level / 4);
+    if (boss) cue(level >= 23 ? 'king' : 'miniboss');
+    else cue(WORLD_TRACKS[w] ?? 'forest');
+  },
+  get track(): TrackId | null { return score ? score.track : pending; },
+  get musicOn(): boolean { return score ? score.musicOn : (() => { try { return localStorage.getItem('dark-gnome-music') !== '0'; } catch { return true; } })(); },
+  toggleMusic(): boolean {
+    const on = !(score ? score.musicOn : audio.musicOn);
+    if (score) score.setMusic(on);
+    else { try { localStorage.setItem('dark-gnome-music', on ? '1' : '0'); } catch { /* storage blocked */ } }
+    return on;
+  },
+  hold(h: boolean): void { held = h; score?.setPaused(h); },
+
   unlock(): void { init(); if (ac && ac.state === 'suspended') void ac.resume(); },
-  mood(m: 'forest' | 'boss' | 'quiet', w = 0): void { mood = m; world = w; beat = 0; },
+  mood(m: 'forest' | 'boss' | 'quiet', w = 0): void { if (m === 'quiet') cue('title'); else if (m === 'boss') cue(w >= 5 ? 'king' : 'miniboss'); else cue(WORLD_TRACKS[w] ?? 'forest'); },
   get muted(): boolean { return muted; },
   toggle(): boolean {
     muted = !muted;
@@ -168,5 +160,5 @@ export const audio = {
     return muted;
   },
   hidden(h: boolean): void { if (ac) void (h ? ac.suspend() : ac.resume()); },
-  stop(): void { window.clearInterval(timer); },
+  stop(): void { /* score timer lives with the page */ },
 };

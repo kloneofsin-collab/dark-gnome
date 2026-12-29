@@ -58,7 +58,7 @@ function html(sel: string, h: string): void {
 }
 
 function title(): void {
-  audio.mood('quiet');
+  audio.scene('title');
   const r = load();
   setScreen('title');
   html('#title', '<img class="wash" src="' + ART + '" alt=""><button class="icon tpads" id="tPads" aria-label="Move buttons">' + ICON.move + '<span>Buttons</span></button><div class="art"><img src="' + ART + '" alt="The Dark Wizard Gnome, white-eyed in a crooked hat, standing in a dead forest"></div><div class="mist"></div><div class="mist two"></div><div class="copy"><h1>Dark Gnome</h1><h2>Conquest of the Hollow</h2><p>Six worlds, 24 levels, one exiled wizard. Burn a path to the Gnome King.</p><div class="row">' + (r ? '<button class="big" id="resume">Continue level ' + (r.level + 1) + '</button><button class="big ghost" id="levels">Levels</button><button class="big ghost" id="start">New game</button>' : '<button class="big" id="start">Begin the conquest</button>') + '</div><p class="keys">Move <kbd>A</kbd><kbd>D</kbd> Jump <kbd>W</kbd> Fire <kbd>J</kbd> Wand <kbd>K</kbd> Orbs <kbd>1</kbd>–<kbd>4</kbd> Upgrades <kbd>U</kbd></p></div>');
@@ -80,7 +80,7 @@ function title(): void {
 function wake(): void { audio.unlock(); sfx('gate'); if (isTouch()) hooks.wide(false); }
 
 function map(): void {
-  audio.mood('quiet');
+  audio.scene('title');
   setScreen('map');
   const r = G.run;
   html('#map', '<img class="wash" src="' + ART + '" alt=""><header><button class="icon" id="mback" aria-label="Back to title">' + ICON.left + '</button><h2>Choose a level</h2><button class="icon up" id="mgrim">' + ICON.book + '<span>Upgrades</span><b class="cost">' + ICON.shard + '<i id="mshards">' + r.shards + '</i></b></button></header><div class="worlds">' + WORLDS.map((w, i) => {
@@ -248,9 +248,10 @@ function saveControls(): void {
 
 function showPause(): void {
   setScreen('pause');
-  html('#pause', '<div class="copy"><h2>Paused</h2><div class="col"><button class="big" id="res">Resume</button><button class="big ghost" id="editPads">Move buttons</button><button class="big ghost" id="again">Restart level</button><button class="big ghost" id="quit">Level map</button></div></div>');
+  html('#pause', '<div class="copy"><h2>Paused</h2><div class="col"><button class="big" id="res">Resume</button><button class="big ghost" id="editPads">Move buttons</button><button class="big ghost" id="music">Music: ' + (audio.musicOn ? 'On' : 'Off') + '</button><button class="big ghost" id="again">Restart level</button><button class="big ghost" id="quit">Level map</button></div></div>');
   $('#res').onclick = resume;
   $('#editPads').onclick = () => { sfx('click'); editControls(() => showPause()); };
+  $('#music').onclick = () => { audio.unlock(); const on = audio.toggleMusic(); $('#music').textContent = 'Music: ' + (on ? 'On' : 'Off'); sfx('click'); };
   $('#again').onclick = () => enter(hooks.level());
   $('#quit').onclick = () => { save(); hooks.quit(); map(); };
 }

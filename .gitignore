@@ -3,3 +3,4 @@ dist
 release
 qa/*.log
 public/assets
+qa/tmp/

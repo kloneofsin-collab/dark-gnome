@@ -20,6 +20,7 @@ const ok = (name, v, extra = '') => { console.log((v ? 'PASS ' : 'FAIL ') + name
   const open = async (opts) => {
     const c = await b.newContext(opts);
     const p = await c.newPage();
+    p.setDefaultTimeout(60000);
     p.on('console', (m) => m.type() === 'error' && errs.push(m.text()));
     p.on('pageerror', (e) => errs.push(e.stack));
     p.on('requestfailed', (r) => errs.push('request failed ' + r.url()));
@@ -30,7 +31,7 @@ const ok = (name, v, extra = '') => { console.log((v ? 'PASS ' : 'FAIL ') + name
     return p;
   };
   const S = (p, f, a) => p.evaluate(f, a);
-  const until = (p, f, a, t = 25000) => p.waitForFunction(f, a, { timeout: t, polling: 30 }).then(() => true, () => false);
+  const until = (p, f, a, t = 60000) => p.waitForFunction(f, a, { timeout: t, polling: 30 }).then(() => true, () => false);
   const overlaps = (p) => S(p, () => {
     const q = ['.vitals', '.tools', '.orbs', '#bossbar', '#prog', '[data-act=left]', '[data-act=right]', '.btn.fire', '.btn.wand', '.btn.jump'];
     const r = q.map((s) => [s, document.querySelector(s).getBoundingClientRect()]).filter((e) => e[1].width);
@@ -102,11 +103,40 @@ const ok = (name, v, extra = '') => { console.log((v ? 'PASS ' : 'FAIL ') + name
   // a real tap of the jump key onto the first raised platform
   await load(p, 1);
   await S(p, () => { const s = __dg.play(); s.foes.forEach((f) => { f.spr.destroy(); f.dead = true; }); s.foes = []; const [x, y, w] = s.L.plats[0]; s.p.x = x + w / 2; s.p.y = s.floorAt(s.p.x, 0); window.__py = y; });
-  await p.waitForTimeout(200);
+  // At low frame rates the game caps elapsed time per frame, so measure this jump in game time.
+  const gameWait = async (seconds) => {
+    const start = await S(p, () => __dg.play().clock);
+    return until(p, ([start, seconds]) => __dg.play().clock >= start + seconds, [start, seconds], 60000);
+  };
+  await gameWait(0.2);
+  await S(p, () => {
+    const s = __dg.play();
+    window.__jump = { start: s.clock, top: s.p.y, landed: null, left: false };
+    const step = s.step;
+    window.__jumpStep = step;
+    s.step = function (dt) {
+      const r = step.call(this, dt);
+      const j = window.__jump;
+      j.top = Math.min(j.top, this.p.y);
+      if (this.p.ground && this.p.y === window.__py && j.landed === null) j.landed = this.clock;
+      else if (j.landed !== null && (!this.p.ground || this.p.y !== window.__py)) j.left = true;
+      return r;
+    };
+  });
   await p.keyboard.press('KeyW', { delay: 40 });
-  ok('quick tap of W lands on the platform', await until(p, () => __dg.play().p.ground && __dg.play().p.y === window.__py, null, 5000));
-  await p.waitForTimeout(700);
-  ok('and stays standing on it', await S(p, () => __dg.play().p.ground && __dg.play().p.y === window.__py));
+  await until(p, () => {
+    const j = window.__jump;
+    return j.landed !== null || __dg.play().clock - j.start > 3;
+  }, null, 60000);
+  const landed = await S(p, () => { const s = __dg.play(); return window.__jump.landed !== null && window.__jump.top < window.__py && s.p.ground && s.p.y === window.__py; });
+  ok('quick tap of W lands on the platform', landed, JSON.stringify(await S(p, () => ({ ...window.__jump, y: __dg.play().p.y, target: window.__py, clock: __dg.play().clock }))));
+  const stood = await until(p, () => window.__jump.left || (window.__jump.landed !== null && __dg.play().clock - window.__jump.landed >= 0.7), null, 60000);
+  const stable = await S(p, () => {
+    const s = __dg.play(), j = window.__jump;
+    s.step = window.__jumpStep;
+    return j.landed !== null && !j.left && s.clock - j.landed >= 0.7 && s.p.ground && s.p.y === window.__py;
+  });
+  ok('and stays standing on it', stood && stable);
 
   await S(p, () => { __dg.play().gainXp(700); __dg.G.run.shards = 400; });
   for (const [k, id] of [['2', 'hellfire'], ['3', 'seeker'], ['4', 'nova']]) {
@@ -162,6 +192,8 @@ const ok = (name, v, extra = '') => { console.log((v ? 'PASS ' : 'FAIL ') + name
   await p.waitForFunction(() => document.body.classList.contains('ready'));
   const loaded = [];
   const kinds = new Set();
+  let actualMin = Infinity;
+  const actualBad = [];
   for (let l = 1; l <= 24; l++) {
     if (l === 1) await p.click('#levels'); else { await p.click('#bPause'); await p.click('#quit'); }
     if (l === 1) await p.screenshot({ path: out('levels.png') });
@@ -174,11 +206,19 @@ const ok = (name, v, extra = '') => { console.log((v ? 'PASS ' : 'FAIL ') + name
     const kick = await p.textContent('#card .kick');
     await p.click('#go');
     const up = await until(p, (l) => { const s = __dg.play(); return s.level === l - 1 && document.body.dataset.screen === 'play' && s.clock > 0.2 && s.foes.length > 0; }, l, 60000);
-    const r = await S(p, () => { const s = __dg.play(); s.foes.forEach((f) => { if (!(__dg.SHEETS[f.t].top > 10)) throw new Error('no head height for ' + f.t); }); return { boss: s.boss && s.boss.t, types: s.foes.map((f) => f.t) }; });
+    const r = await S(p, () => {
+      const s = __dg.play();
+      s.foes.forEach((f) => { if (!(__dg.SHEETS[f.t].top > 10)) throw new Error('no head height for ' + f.t); });
+      let min = Infinity;
+      if (!s.boss) for (let i = 0; i < s.foes.length; i++) for (let j = i + 1; j < s.foes.length; j++) min = Math.min(min, Math.hypot(s.foes[i].x - s.foes[j].x, s.foes[i].y - s.foes[j].y));
+      return { boss: s.boss && s.boss.t, types: s.foes.map((f) => f.t), min };
+    });
+    if (Number.isFinite(r.min)) { actualMin = Math.min(actualMin, r.min); if (r.min < 120) actualBad.push('L' + l + ' ' + Math.round(r.min)); }
     r.types.forEach((t) => kinds.add(t));
     if (up && !!r.boss === (l % 4 === 0) && kick.includes(l === 24 ? 'main boss' : l % 4 === 0 ? 'mini-boss' : 'level ' + l)) loaded.push(l);
   }
   ok('all 24 levels load, bosses on every 4th', loaded.length === 24, loaded.length + ' levels, ' + kinds.size + ' enemy types');
+  ok('enemies stay at least 120px apart when non-boss levels start', Number.isFinite(actualMin) && actualBad.length === 0, 'closest pair ' + Math.round(actualMin) + 'px' + (actualBad.length ? '; ' + actualBad.join(', ') : ''));
 
   const jumps = await audit(p);
   const n = jumps.reduce((a, l) => a + l.plats, 0);
@@ -205,6 +245,115 @@ const ok = (name, v, extra = '') => { console.log((v ? 'PASS ' : 'FAIL ') + name
     });
     ok('boss level ' + l, r.attacks.length >= 4 && r.phases === (l === 24 ? 4 : 3) && r.hits > 3 && r.slow, JSON.stringify(r));
   }
+  // Nightbloom flies: most of the fight airborne, inside the arena, clear of platforms, and reachable
+  await load(p, 16);
+  const nb = await S(p, () => {
+    const s = __dg.play();
+    s.paused = true;
+    const b = s.boss;
+    const blocked = (x, feet) => {
+      const hw = b.d.w * 0.5, h = b.d.h, top = feet - h;
+      for (const [px, py, pw] of s.L.plats) {
+        if (x + hw > px - 6 && x - hw < px + pw + 6 && feet > py - 4 && top < py + 36) return true;
+        const cx = px + pw / 2;
+        const fl = s.floorAt(cx, py + 4);
+        if (fl - py > 28 && fl - py <= 460 && Math.abs(x - cx) < hw + 16 && feet > py + 24 && top < fl + 4) return true;
+      }
+      return false;
+    };
+    let n = 0, air = 0, out = 0, clip = 0, low = 0, dive = 0;
+    const mans = new Set();
+    for (let i = 0; i < 60 * 90; i++) {
+      s.p.hp = 900; s.p.inv = 2;
+      if (i % 300 === 0) s.p.x = 280 + ((i / 300) % 6) * 240;
+      s.step(1 / 60);
+      if (b.st === 'intro') continue;
+      n++;
+      if (b.y < b.home - 60) air++;
+      if (b.y > b.home - 90) low++;
+      if (b.x < b.x0 - 1 || b.x > b.x1 + 1 || b.y > b.home + 1 || b.y < 280) out++;
+      if (blocked(b.x, b.y)) clip++;
+      mans.add(b.man);
+      if (b.man === 'diving' || b.man === 'low') dive++;
+      if (i % 1200 === 1199) b.hp = Math.max(b.max * 0.08, b.hp - b.max * 0.3);
+    }
+    // wand stagger: she sinks, then climbs back into flight
+    b.man = 'bob'; b.st = 'walk'; b.phase = 1; b.hp = b.max; b.slow = 0; b.cd = 99;
+    b.x = 750; b.y = 470; b.ax = 750;
+    for (let i = 0; i < 30; i++) { b.cd = 99; b.x = 750; s.step(1 / 60); }
+    b.st = 'walk'; b.cd = 99; b.slow = 0;
+    const before = b.y;
+    s.petrify(b, true);
+    let sunk = before;
+    for (let i = 0; i < 60 * 2.5; i++) { b.cd = 99; s.step(1 / 60); sunk = Math.max(sunk, b.y); }
+    for (let i = 0; i < 60 * 3.5; i++) { b.cd = 99; if (b.man === 'dive' || b.man === 'diving' || b.man === 'low') b.man = 'bob'; s.step(1 / 60); }
+    const back = b.y;
+    // reachable: seekers and embers fired from the floor, and the wand, while she cruises
+    const reach = (orb) => {
+      b.man = 'bob'; b.st = 'walk'; b.cd = 99; b.hp = b.max; b.phase = 1; b.slow = 0;
+      for (let i = 0; i < 120; i++) s.step(1 / 60);
+      b.cd = 99;
+      s.p.x = Math.max(220, Math.min(s.L.length - 220, b.x - 280)); s.p.y = s.floorAt(s.p.x, 0); s.p.face = b.x >= s.p.x ? 1 : -1; s.p.vx = 0;
+      __dg.G.run.orb = orb;
+      const hp0 = b.hp;
+      let hits = 0;
+      for (let k = 0; k < 8; k++) {
+        s.p.face = b.x >= s.p.x ? 1 : -1;
+        s.shoot();
+        for (let i = 0; i < 80; i++) { b.cd = 99; s.p.hp = 900; s.step(1 / 60); }
+      }
+      hits = hp0 - b.hp;
+      return Math.round(hits);
+    };
+    const seeker = reach('seeker');
+    const ember = reach('ember');
+    // The wave travels level with the caster, so cruise height is reached from a high platform.
+    // Isolate the wand check from summoned minions that could intercept the curse.
+    for (const f of s.foes) if (f !== b) { f.dead = true; f.spr.destroy(); }
+    s.foes = s.foes.filter((f) => f === b);
+    b.man = 'bob'; b.st = 'walk'; b.cd = 99; b.slow = 0; b.hp = b.max;
+    const high = s.L.plats.filter((q) => q[1] <= 520).sort((a, c) => a[0] - c[0])[0];
+    s.p.x = high[0] + high[2] / 2;
+    s.p.y = high[1];
+    b.x = Math.min(b.x1 - 20, s.p.x + 260);
+    b.y = 470;
+    s.p.face = 1;
+    s.p.wandCd = 0;
+    const holdX = b.x, holdY = b.y;
+    s.castWand();
+    let wand = false;
+    for (let i = 0; i < 80; i++) { b.x = holdX; b.y = holdY; b.cd = 99; s.step(1 / 60); if (b.slow > 0) wand = true; }
+    s.paused = false;
+    return { air: +(air / n).toFixed(2), low: +(low / n).toFixed(2), out, clip, dive, mans: [...mans], sunkBy: Math.round(sunk - before), back: Math.round(back), seeker, ember, wand };
+  });
+  ok('Nightbloom is airborne most of the fight', nb.air >= 0.7 && nb.dive > 0, JSON.stringify({ air: nb.air, lowShare: nb.low, diveFrames: nb.dive, mans: nb.mans }));
+  ok('Nightbloom stays inside the arena and out of platforms', nb.out === 0 && nb.clip <= 6, 'out ' + nb.out + ', clip frames ' + nb.clip);
+  ok('wand stagger sinks Nightbloom, then she flies again', nb.sunkBy > 40 && nb.back < 560, 'sank ' + nb.sunkBy + 'px, back to y ' + nb.back);
+  ok('Nightbloom stays reachable by seeker, ember and wand', nb.seeker > 0 && nb.ember > 0 && nb.wand, JSON.stringify({ seeker: nb.seeker, ember: nb.ember, wand: nb.wand }));
+
+  // spacing: no two enemy spawns within 120px, none on the opening screen or beside a checkpoint
+  const sp = await S(p, () => {
+    const bad = [];
+    let minD = 1e9, minCp = 1e9, minStart = 1e9;
+    __dg.LEVELS.forEach((L, li) => {
+      if (li % 4 === 3) return;
+      const floor = (x) => { let best = 9999; for (const g of L.ground) if (x >= g[0] && x <= g[1]) best = Math.min(best, g[2]); return best; };
+      const fs = L.foes.map((f) => ({ t: f[0], x: f[1], y: f[2] ?? floor(f[1]) }));
+      for (let a = 0; a < fs.length; a++) for (let c = a + 1; c < fs.length; c++) {
+        const d = Math.hypot(fs[a].x - fs[c].x, fs[a].y - fs[c].y);
+        minD = Math.min(minD, d);
+        if (d < 120) bad.push('L' + (li + 1) + ' ' + fs[a].t + '~' + fs[c].t + ' ' + Math.round(d));
+      }
+      for (const f of fs) {
+        minStart = Math.min(minStart, f.x);
+        if (f.x < 1100) bad.push('L' + (li + 1) + ' ' + f.t + ' on opening screen @' + Math.round(f.x));
+        for (const cp of L.checkpoints) { minCp = Math.min(minCp, Math.abs(f.x - cp)); if (Math.abs(f.x - cp) < 260) bad.push('L' + (li + 1) + ' ' + f.t + ' by checkpoint ' + cp); }
+      }
+    });
+    return { bad, minD: Math.round(minD), minCp: Math.round(minCp), minStart: Math.round(minStart) };
+  });
+  ok('enemy spawns are spaced, off the first screen and off checkpoints', sp.bad.length === 0, 'closest pair ' + sp.minD + 'px, nearest to a checkpoint ' + sp.minCp + 'px, first spawn at ' + sp.minStart + (sp.bad.length ? '; ' + sp.bad.join(', ') : ''));
+
   await load(p, 24);
   ok('main boss banner reads The Gnome King', await until(p, () => document.querySelector('#toast').classList.contains('show') && document.querySelector('#toast').textContent.includes('The Gnome King') && document.querySelector('#toast').textContent.includes('Alderheart')));
   ok('boss bar names him', (await p.textContent('#bname')) === 'Gnome King Alderheart');
@@ -216,7 +365,7 @@ const ok = (name, v, extra = '') => { console.log((v ? 'PASS ' : 'FAIL ') + name
   ok('retry restarts the boss', await until(p, () => __dg.play().boss && __dg.play().boss.st !== 'intro' && __dg.play().over === ''));
   await S(p, () => { const s = __dg.play(); s.boss.phase = 4; s.boss.hp = 20; s.p.x = s.boss.x - 350; s.p.face = 1; s.p.inv = 9; });
   await p.keyboard.down('KeyJ');
-  ok('victory screen', await until(p, () => document.body.dataset.screen === 'end', null, 40000), await p.textContent('#card h2'));
+  ok('victory screen', await until(p, () => document.body.dataset.screen === 'end' && document.querySelector('#card h2')?.textContent === 'Lord of the Hollow', null, 40000), await p.textContent('#card h2'));
   await p.keyboard.up('KeyJ');
   await p.screenshot({ path: out('victory.png') });
   await p.click('#go');

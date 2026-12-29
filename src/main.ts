@@ -8,6 +8,7 @@ import { buildProps } from './art/scenery';
 import { FOES, LEVELS } from './data';
 import { Play } from './game';
 import { input } from './input';
+import { audio } from './audio';
 import { G } from './state';
 import { ui } from './ui';
 
@@ -17,6 +18,7 @@ if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch'
 let sideways = false;
 const small = (): boolean => document.body.classList.contains('touch') || window.innerWidth < 620;
 
+let booted = false;
 function measure(): void {
   const W = window.innerWidth;
   const H = window.innerHeight;
@@ -35,6 +37,8 @@ function measure(): void {
   document.body.classList.toggle('upright', upright && !sideways);
   Play.hold = upright && !sideways;
   if (Play.hold) input.clear();
+  const sc = booted ? game.scene.getScene('play') as Play | null : null;
+  audio.hold(Play.hold || !!sc?.paused);
   // Rendering above 2x costs phones a lot and shows little.
   const dpr = Math.min(window.devicePixelRatio || 1, Math.max(w, h) > 1500 ? 1.25 : 2);
   Play.dims = { w, h, dpr };
@@ -63,7 +67,7 @@ class Boot extends Phaser.Scene {
       ui.init({
         play: (level, cp) => { game.scene.start('play', { level, cp }); },
         quit: () => game.scene.stop('play'),
-        pause: (p) => { play().paused = p; },
+        pause: (p) => { play().paused = p; audio.hold(p || Play.hold); },
         cp: () => play().cp,
         level: () => play().level,
         wide: (force) => void wide(force),
@@ -74,6 +78,7 @@ class Boot extends Phaser.Scene {
   }
 }
 
+booted = true;
 const game = new Phaser.Game({
   type: Phaser.AUTO,
   parent: 'game',
@@ -101,4 +106,4 @@ window.addEventListener('resize', () => {
 });
 
 // Read by qa/verify.cjs.
-(window as unknown as { __dg: unknown }).__dg = { game, play, G, input, ui, LEVELS, FOES, SHEETS, Play };
+(window as unknown as { __dg: unknown }).__dg = { game, play, G, input, ui, LEVELS, FOES, SHEETS, Play, audio };

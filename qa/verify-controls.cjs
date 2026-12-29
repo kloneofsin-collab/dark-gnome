@@ -30,7 +30,7 @@ const ok = (name, v, extra = '') => {
 
   const UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36';
   const S = (p, f, a) => p.evaluate(f, a);
-  const until = (p, f, a, t = 15000) => p.waitForFunction(f, a, { timeout: t, polling: 30 }).then(() => true, () => false);
+  const until = (p, f, a, t = 60000) => p.waitForFunction(f, a, { timeout: t, polling: 30 }).then(() => true, () => false);
 
   const overlaps = (p) => S(p, () => {
     const q = ['.vitals', '.tools', '.orbs', '#bossbar', '#prog', '[data-act=left]', '[data-act=right]', '.btn.fire', '.btn.wand', '.btn.jump'];

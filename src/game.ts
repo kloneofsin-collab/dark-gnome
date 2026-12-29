@@ -21,6 +21,15 @@ export interface Foe {
   daze: number;
   /** Patrol pause at the end of a walk. */
   wait: number;
+  /** Nightbloom's flight maneuver and the seconds left in it. */
+  man: string;
+  manT: number;
+  /** Flight clock, and the spot a maneuver started from. */
+  fly: number;
+  ax: number;
+  ay: number;
+  /** Time Nightbloom has spent flying high since her last low hover. */
+  dipWait: number;
 }
 interface Slab { a: number; b: number; y: number; solid: boolean; main: boolean }
 
@@ -91,6 +100,14 @@ export class Play extends Phaser.Scene {
   create(): void {
     const L = (this.L = LEVELS[this.level]);
     const T = (this.T = themeFor(this.level));
+    // Scene timers (including boss defeat and the victory card) must keep pace with gameplay
+    // when Phaser smooths its frame delta at low frame rates or when the window loses focus.
+    this.time.timeScale = 1;
+    this.events.on(Phaser.Scenes.Events.PRE_UPDATE, (_time: number, delta: number) => {
+      const actual = Math.min(250, Math.max(delta, this.game.loop.rawDelta || 0));
+      this.time.timeScale = delta > 0 ? Math.max(1, actual / delta) : 1;
+    });
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { this.time.timeScale = 1; });
     this.paused = false; this.over = ''; this.stop = 0; this.clock = 0; this.slowmo = 0; this.acc = 0;
     this.foes = []; this.orbs = []; this.curses = []; this.shots = []; this.loot = []; this.markers = []; this.arcs = [];
     this.texts = []; this.spores = []; this.fogs = []; this.flames = []; this.totems = []; this.portal = []; this.boss = null; this.water = []; this.sx = 0; this.sy = 0;
@@ -174,6 +191,32 @@ export class Play extends Phaser.Scene {
     this.bolts = this.add.graphics().setDepth(21).setBlendMode('ADD');
 
     for (const [t, x, y] of L.foes) if (x > this.cp) this.spawn(t, x, y);
+    // Lifting flyers clear of ledges can bring them too close to another enemy.
+    if (!this.def) for (const f of this.foes) {
+      if (f.d.ai !== 'fly' && f.d.ai !== 'flyshoot') continue;
+      const room = (x: number, y: number): number => this.foes.reduce((m, o) => o === f ? m : Math.min(m, Math.hypot(o.x - x, o.y - y)), Infinity);
+      if (room(f.x, f.y) >= 124) continue;
+      let best: [number, number] | null = null;
+      let cost = Infinity;
+      for (let dx = -800; dx <= 800; dx += 10) {
+        const x = f.x + dx;
+        if (x < 1220 || x > L.length - 120) continue;
+        if (L.checkpoints.some((c) => Math.abs(x - c) < 290)) continue;
+        for (let dy = -120; dy <= 120; dy += 20) {
+          const y = f.y + dy;
+          if (y < 250 || y > this.floorAt(x, 0) - 64) continue;
+          if (L.plats.some((q) => x >= q[0] - 30 && x <= q[0] + q[2] + 30 && y > q[1] - 64 && y < q[1] + 50)) continue;
+          if (room(x, y) < 124) continue;
+          const c = Math.abs(dx) + Math.abs(dy) * 1.5;
+          if (c < cost) { cost = c; best = [x, y]; }
+        }
+      }
+      if (best) {
+        f.x = f.ax = best[0];
+        f.y = f.ay = f.home = best[1];
+        f.spr.setPosition(f.x, f.y);
+      }
+    }
     for (const [x, y, n] of L.shards) if (x > this.cp) for (let i = 0; i < n; i++) this.drop('shard', x + i * 34, y, 1, true);
     for (const [x, y] of L.hearts) if (x > this.cp) this.drop('heart', x, y, 1, true);
 
@@ -184,7 +227,7 @@ export class Play extends Phaser.Scene {
     }
     this.layout();
     this.camGo(true);
-    audio.mood(this.def ? 'boss' : 'forest', T.world);
+    audio.level(this.level, !!this.def);
     this.told.clear();
     ui.levelStart(this.level, this.cp >= 0);
     this.pushHud();
@@ -347,7 +390,7 @@ export class Play extends Phaser.Scene {
     const inf = SHEETS[t];
     const spr = this.add.sprite(x, gy, t, 'walk0').setOrigin(inf.ox, inf.oy).setScale(SPRITE_SCALE).setDepth(boss ? 13.5 : 14);
     const hp = Math.round(d.hp * (boss ? 1.2 : 1.25 + this.level * 0.19));
-    const f: Foe = { t, d, spr, x, y: gy, hp, max: hp, dir: -1, st: 'walk', tm: 0, cd: 0.6 + Math.random() * 0.6, stone: 0, cursed: false, flash: 0, x0, x1, ph: Math.random(), home: gy, slow: 0, dead: false, vx: 0, vy: 0, hitDone: false, seen: false, phase: 1, lastAtk: '', blink: 0, lag: hp, daze: 0, wait: 0 };
+    const f: Foe = { t, d, spr, x, y: gy, hp, max: hp, dir: -1, st: 'walk', tm: 0, cd: 0.6 + Math.random() * 0.6, stone: 0, cursed: false, flash: 0, x0, x1, ph: Math.random(), home: gy, slow: 0, dead: false, vx: 0, vy: 0, hitDone: false, seen: false, phase: 1, lastAtk: '', blink: 0, lag: hp, daze: 0, wait: 0, man: '', manT: 0, fly: 0, ax: x, ay: gy, dipWait: 0 };
     if (t === 'lurker') { f.st = 'sleep'; f.dir = 1; }
     if (boss) { this.boss = f; f.st = 'intro'; f.tm = 1.6; }
     this.foes.push(f);
@@ -397,7 +440,8 @@ export class Play extends Phaser.Scene {
       const dy = f.y - f.d.h * 0.5 - oy;
       if (dx * this.p.face < -10 || Math.abs(dx) > 640) continue;
       const a = Math.abs(Math.atan2(dy, Math.abs(dx)));
-      if (a > 0.85) continue;
+      // The flying fairy can be targeted from the floor, even when she is steeply overhead.
+      if (a > (f.t === 'nightbloom' ? 1.25 : 0.85)) continue;
       const s = Math.hypot(dx, dy) + a * 160;
       if (s < score) { score = s; best = f; }
     }
@@ -405,7 +449,7 @@ export class Play extends Phaser.Scene {
     const dx = best.x - ox;
     // aim inside the body so level shots stay level
     const top = best.y - best.d.h * 0.85;
-    const bot = best.y - best.d.h * 0.2;
+    const bot = best.y - best.d.h * (best.t === 'nightbloom' ? 0.5 : 0.2);
     const ty = Phaser.Math.Clamp(oy, top, bot);
     const l = Math.hypot(dx, ty - oy) || 1;
     return Math.abs(dx) < 12 ? [this.p.face, 0] : [dx / l, (ty - oy) / l];
@@ -425,7 +469,10 @@ export class Play extends Phaser.Scene {
       const s = d.id === 'nova' ? 1.05 : d.id === 'hellfire' ? 0.5 : 0.62;
       const halo = this.add.image(x, y, 'soft').setBlendMode('ADD').setTint(d.color).setScale(s * 1.35).setDepth(18);
       const core = this.add.image(x, y, 'orbCore').setBlendMode('ADD').setTint(d.hot).setScale(s * 0.85).setDepth(18);
-      this.orbs.push({ d, core, halo, x, y, vx: Math.cos(base + a) * d.speed, vy: Math.sin(base + a) * d.speed, life: d.id === 'seeker' ? 1.4 : d.id === 'nova' ? 1.05 : 0.74, dmg: d.dmg * orbMul() });
+      let life = d.id === 'seeker' ? 1.4 : d.id === 'nova' ? 1.05 : 0.74;
+      // Give basic fire enough range to reach Nightbloom when firing upward.
+      if (d.id === 'ember' && this.boss?.t === 'nightbloom' && !this.boss.dead) life = 0.95;
+      this.orbs.push({ d, core, halo, x, y, vx: Math.cos(base + a) * d.speed, vy: Math.sin(base + a) * d.speed, life, dmg: d.dmg * orbMul() });
     }
     this.burst(d.id, x, y, d.id === 'seeker' ? 2 : 6);
     if (d.id === 'nova') p.vx -= p.face * 110;
@@ -581,7 +628,7 @@ export class Play extends Phaser.Scene {
     { const line = FALLEN_LINES[f.t]; if (line) this.time.delayedCall(500, () => ui.say(BOSSES[f.t as keyof typeof BOSSES]?.title ?? '', line, 3200)); }
     sfx('roar');
     this.popup('TURNED TO STONE', f.x, this.headY(f) - 30, '#a9ffe2', 34);
-    audio.mood('quiet');
+    audio.scene('victory');
     ui.boss(null);
     for (let i = 0; i < 6; i++) this.time.delayedCall(300 + i * 230, () => {
       const x = f.x + (Math.random() - 0.5) * 120;
@@ -630,7 +677,7 @@ export class Play extends Phaser.Scene {
     this.p.hp = 0;
     this.over = 'dead';
     sfx('die');
-    audio.mood('quiet');
+    audio.scene('defeat');
     this.burst('soul', this.p.x, this.p.y - 50, 40);
     this.spr.setVisible(false);
     save();
@@ -664,7 +711,10 @@ export class Play extends Phaser.Scene {
 
   // ---------- main loop ----------
   update(_t: number, ms: number): void {
-    const dt = Math.min(0.05, ms / 1000);
+    // Preserve game speed at low frame rates; physics still runs in fixed 60 Hz steps.
+    // Limit long stalls so returning to the game does not cause a large jump.
+    const elapsed = Math.max(ms, this.game.loop.rawDelta || 0);
+    const dt = Math.min(0.25, elapsed / 1000);
     if (!this.paused && !Play.hold) {
       this.acc += dt;
       while (this.acc >= 1 / 60) { this.acc -= 1 / 60; this.step(1 / 60); }
@@ -761,7 +811,7 @@ export class Play extends Phaser.Scene {
       this.over = 'won';
       this.gather();
       sfx('gate');
-      audio.mood('quiet');
+      audio.scene('victory');
       this.burst('soul', p.x, p.y - 60, 40);
       this.cameras.main.fadeOut(650, 8, 3, 16);
       this.time.delayedCall(750, () => ui.levelDone(this.level));
@@ -853,7 +903,8 @@ export class Play extends Phaser.Scene {
     const ax = Math.abs(dx);
     const dy = p.y - f.y;
     const alive = !this.over;
-    const sees = alive && ax < (f.seen ? 900 : 620) && Math.abs(dy) < 330;
+    const heat = Math.min(1, this.level / 23);
+    const sees = alive && ax < (f.seen ? 980 + heat * 220 : 720 + heat * 220) && Math.abs(dy) < 360 + heat * 100;
     if (sees) f.seen = true;
     f.cd -= dt;
     f.tm -= dt;
@@ -870,7 +921,7 @@ export class Play extends Phaser.Scene {
       return;
     }
     if (f.st === 'sleep') {
-      if (alive && ax < 230 && Math.abs(dy) < 170) this.wake(f);
+      if (alive && ax < 310 + heat * 150 && Math.abs(dy) < 210 + heat * 50) this.wake(f);
       this.paint(f);
       return;
     }
@@ -879,7 +930,7 @@ export class Play extends Phaser.Scene {
         f.dir = dx < 0 ? -1 : 1;
         const ranged = ai === 'lob' || ai === 'aim' || ai === 'fan';
         if (wings) mv = ax > (ai === 'fly' ? 190 : 300) ? 1 : 0;
-        else if (ranged) mv = ax < 190 ? -1 : ax > D.range * 0.8 ? 1 : 0;
+        else if (ranged) mv = ax < 150 ? -1 : ax > D.range * 0.72 ? 1 : 0;
         else mv = ax > D.range * 0.62 ? 1 : 0;
         const onLine = wings || ranged || Math.abs(dy) < (ai === 'hop' ? 210 : 130);
         if (f.cd <= 0 && ax < D.range && onLine) { f.st = 'wind'; f.tm = D.wind; f.hitDone = false; if (ai === 'slam' || ai === 'charge') sfx('warn'); }
@@ -898,12 +949,13 @@ export class Play extends Phaser.Scene {
         else if (f.wait > 0) { f.wait -= dt; mv = 0; }
         else if (Math.random() < dt * 0.25 && f.x > f.x0 + 30 && f.x < f.x1 - 30) f.dir *= -1;
       }
+      const chase = sees && mv > 0 ? 1.14 + heat * 0.42 : 1;
       if (wings) {
         const hy = f.home + Math.sin(this.clock * 2.2 + f.ph * 9) * 26;
         f.y += (hy - f.y) * dt * 3;
-        f.x = Phaser.Math.Clamp(f.x + f.dir * mv * D.speed * dt, f.x0, f.x1);
+        f.x = Phaser.Math.Clamp(f.x + f.dir * mv * D.speed * chase * dt, f.x0, f.x1);
         for (const q of this.L.plats) if (f.x > q[0] - 16 && f.x < q[0] + q[2] + 16 && f.y > q[1] - 50 && f.y < q[1] + 44) f.y += ((f.y > q[1] - 4 ? q[1] + 50 : q[1] - 56) - f.y) * Math.min(1, dt * 6);
-      } else f.x = Phaser.Math.Clamp(f.x + f.dir * mv * D.speed * dt, f.x0, f.x1);
+      } else f.x = Phaser.Math.Clamp(f.x + f.dir * mv * D.speed * chase * dt, f.x0, f.x1);
       f.ph = (f.ph + dt * (wings ? 4 : ai === 'hop' ? 0.8 : Math.abs(mv) * 1.7 * (D.speed / 80) + (mv ? 0.2 : 0))) % 1;
     } else if (f.st === 'wind') {
       if (wings) f.ph = (f.ph + dt * 7) % 1;
@@ -917,7 +969,7 @@ export class Play extends Phaser.Scene {
         if (ai === 'hop' && f.y >= f.home) { f.y = f.home; f.vx = 0; f.vy = 0; f.tm = 0; this.burst('dust', f.x, f.y, 6); }
         if (!f.hitDone && ax < D.w * 0.5 + (ai === 'charge' ? 52 : ai === 'hop' ? 14 : 34) && Math.abs(dy) < 74 && dx * f.dir > -20) { f.hitDone = true; this.hurtPlayer(D.dmg, f.x); }
       }
-      if (f.tm <= 0) { if (!wings) f.y = f.home; f.st = 'walk'; f.cd = D.cd * (0.85 + Math.random() * 0.4); f.vx = 0; f.vy = 0; }
+      if (f.tm <= 0) { if (!wings) f.y = f.home; f.st = 'walk'; f.cd = D.cd * (0.84 - heat * 0.30) * (0.92 + Math.random() * 0.2); f.vx = 0; f.vy = 0; }
     }
     if (alive && ax < D.w * 0.42 + 12 && p.y > f.y - D.h * 0.8 && p.y - 80 < f.y) this.hurtPlayer(Math.round(D.dmg * 0.6), f.x);
     this.paint(f);
@@ -1018,7 +1070,11 @@ export class Play extends Phaser.Scene {
       const rad = o.d.id === 'nova' ? 18 : 10;
       for (const f of this.foes) {
         if (f.dead) continue;
-        if (Math.abs(f.x - o.x) < f.d.w / 2 + rad && o.y > f.y - f.d.h - rad && o.y < f.y + rad) { this.endOrb(o, f); break; }
+        // Her wings are wider than her body, and her drawn sprite floats slightly above her feet.
+        const fairy = f.t === 'nightbloom';
+        const half = f.d.w / 2 + rad + (fairy ? 14 : 0);
+        const top = f.y - f.d.h - rad - (fairy ? this.hover(f) : 0);
+        if (Math.abs(f.x - o.x) < half && o.y > top && o.y < f.y + rad) { this.endOrb(o, f); break; }
       }
       if (o.life > 0 && this.solid(o.x, o.y)) this.endOrb(o, null);
       else if (o.life <= 0 && o.life > -1 && o.d.id === 'nova' && o.core.active && o.life + dt > 0 && !this.solid(o.x, o.y)) this.burst('nova', o.x, o.y, 6);
@@ -1224,7 +1280,15 @@ export class Play extends Phaser.Scene {
     let tx = p.x - w / 2 + p.face * Math.min(110, w * 0.12);
     if (this.boss && !this.boss.dead && w > 900) tx = (p.x * 0.62 + this.boss.x * 0.38) - w / 2;
     tx = w > this.L.length ? (this.L.length - w) / 2 : Phaser.Math.Clamp(tx, 0, this.L.length - w);
-    const ty = Phaser.Math.Clamp(p.y - h * 0.68, 0, WORLD_H - h);
+    let ty = Phaser.Math.Clamp(p.y - h * 0.68, 0, WORLD_H - h);
+    // Nightbloom flies high: lift the view so she and the floor are both on screen
+    if (this.boss && this.boss.t === 'nightbloom' && !this.boss.dead) {
+      const top = this.boss.y - this.boss.d.h - 36;
+      const floor = Math.max(...this.L.ground.map((g) => g[2]));
+      ty = Math.min(ty, top);
+      ty = Math.max(ty, floor + 24 - h);
+      ty = Phaser.Math.Clamp(ty, 0, WORLD_H - h);
+    }
     const k = snap ? 1 : 0.085;
     this.sx += (tx - this.sx) * k;
     this.sy += (ty - this.sy) * (snap ? 1 : 0.07);

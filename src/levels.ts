@@ -63,6 +63,174 @@ function lift(L: LevelDef, dy: number): LevelDef {
   return L;
 }
 
+
+/**
+ * Spread encounters: no two spawns within 132px, none on the opening stretch or beside a checkpoint,
+ * and no long empty run. Enemies keep their kind of perch (ground, platform, or air) and move to
+ * the valid spot that leaves the most room around them, preferring to stay near where they were.
+ */
+function spaceFoes(L: LevelDef): LevelDef {
+  type Kind = 'ground' | 'plat' | 'fly';
+  const floor = (x: number): number => {
+    let best = 9999;
+    for (const g of L.ground) if (x >= g[0] && x <= g[1]) best = Math.min(best, g[2]);
+    if (best < 9000) return best;
+    let near = L.ground[0];
+    for (const g of L.ground) if (Math.abs((g[0] + g[1]) / 2 - x) < Math.abs((near[0] + near[1]) / 2 - x)) near = g;
+    return near[2];
+  };
+  const fy = (f: [FoeType, number, number?]): number => f[2] ?? floor(f[1]);
+  const kindOf = (f: [FoeType, number, number?]): Kind => {
+    if (f[2] == null) return 'ground';
+    const pl = L.plats.find((q) => f[1] >= q[0] && f[1] <= q[0] + q[2] && Math.abs(f[2]! - q[1]) < 3);
+    return pl ? 'plat' : 'fly';
+  };
+  const kinds: Kind[] = L.foes.map(kindOf);
+  const slots = (kind: Kind): { x: number; y?: number }[] => {
+    const out: { x: number; y?: number }[] = [];
+    if (kind === 'ground') {
+      for (const g of L.ground) for (let x = g[0] + 40; x <= g[1] - 40; x += 10) {
+        if (L.thorns.some(([tx, tw, ty]) => x > tx - 30 && x < tx + tw + 30 && Math.abs(ty - g[2]) < 2)) continue;
+        out.push({ x });
+      }
+    } else if (kind === 'plat') {
+      for (const q of L.plats) for (let x = q[0] + 24; x <= q[0] + q[2] - 24; x += 10) out.push({ x, y: q[1] });
+    } else {
+      for (let x = 80; x <= L.length - 120; x += 10) out.push({ x });
+    }
+    return out;
+  };
+  const MIN = 124;
+  const zone = (x: number): boolean => x < 1220 || L.checkpoints.some((c) => Math.abs(x - c) < 290);
+  const sep = (i: number, x: number, y: number): number => {
+    let m = 1e9;
+    for (let k = 0; k < L.foes.length; k++) {
+      if (k === i) continue;
+      m = Math.min(m, Math.hypot(L.foes[k][1] - x, fy(L.foes[k]) - y));
+    }
+    return m;
+  };
+  const move = (i: number, force: boolean): boolean => {
+    const f = L.foes[i];
+    const y0 = fy(f);
+    let best: { x: number; y?: number } | null = null;
+    let score = -1e9;
+    for (const c of slots(kinds[i])) {
+      if (zone(c.x)) continue;
+      const y = kinds[i] === 'plat' && c.y != null ? c.y : kinds[i] === 'fly' ? y0 : floor(c.x);
+      const d = sep(i, c.x, y);
+      if (d < MIN) continue;
+      const sc = Math.min(d, 420) - Math.abs(c.x - f[1]) * 0.15 - Math.abs(y - y0) * 0.05;
+      if (sc > score) { score = sc; best = c; }
+    }
+    if (!best && (kinds[i] === 'plat' || kinds[i] === 'ground')) {
+      // no room left on this kind of perch: step onto the other kind
+      const alt: Kind = kinds[i] === 'plat' ? 'ground' : 'plat';
+      for (const c of slots(alt)) {
+        if (zone(c.x)) continue;
+        const y = alt === 'plat' && c.y != null ? c.y : floor(c.x);
+        const d = sep(i, c.x, y);
+        if (d < MIN) continue;
+        const sc = Math.min(d, 420) - Math.abs(c.x - f[1]) * 0.15;
+        if (sc > score) { score = sc; best = { x: c.x, y: alt === 'plat' ? c.y : undefined }; }
+      }
+      if (best) {
+        kinds[i] = alt;
+        f[1] = best.x;
+        if (alt === 'plat') f[2] = best.y;
+        else delete f[2];
+        return true;
+      }
+    }
+    if (!best) return false;
+    if (!force && Math.abs(best.x - f[1]) < 1) return false;
+    f[1] = best.x;
+    if (kinds[i] === 'plat' && best.y != null) f[2] = best.y;
+    return true;
+  };
+
+  for (let pass = 0; pass < 12; pass++) {
+    let changed = false;
+    for (let i = 0; i < L.foes.length; i++) {
+      const f = L.foes[i];
+      const close = L.foes.some((_, k) => k !== i && Math.hypot(L.foes[k][1] - f[1], fy(L.foes[k]) - fy(f)) < MIN);
+      if ((zone(f[1]) || close) && move(i, true)) changed = true;
+    }
+    if (!changed) break;
+  }
+
+  // leftovers: move a blocking neighbour out of the way, then place the stuck enemy
+  const snapshot = (): { f: [FoeType, number, number?][]; k: Kind[] } => ({ f: L.foes.map((f) => [...f] as [FoeType, number, number?]), k: [...kinds] });
+  const restore = (s0: { f: [FoeType, number, number?][]; k: Kind[] }): void => { s0.f.forEach((f, i) => { L.foes[i] = [...f] as [FoeType, number, number?]; }); s0.k.forEach((k, i) => { kinds[i] = k; }); };
+  const problems = (): number => L.foes.filter((_, i) => zone(L.foes[i][1]) || L.foes.some((__, k) => k !== i && Math.hypot(L.foes[k][1] - L.foes[i][1], fy(L.foes[k]) - fy(L.foes[i])) < MIN)).length;
+  const violating = (i: number): boolean => zone(L.foes[i][1]) || L.foes.some((_, k) => k !== i && Math.hypot(L.foes[k][1] - L.foes[i][1], fy(L.foes[k]) - fy(L.foes[i])) < MIN);
+  for (let round = 0; round < 6; round++) {
+    const stuck = L.foes.findIndex((_, i) => violating(i));
+    if (stuck < 0) break;
+    let solved = false;
+    for (let j = 0; j < L.foes.length && !solved; j++) {
+      if (j === stuck) continue;
+      const snap = snapshot();
+      const beforeCount = problems();
+      move(j, true);
+      if (violating(stuck)) move(stuck, true);
+      if (problems() < beforeCount) solved = true;
+      else restore(snap);
+    }
+    if (!solved) break;
+  }
+
+  // long empty runs between enemies, ignoring the deliberate quiet at the start and around checkpoints
+  const emptyGap = (): { gap: number; at: number } => {
+    const xs = L.foes.map((f) => f[1]).sort((a, b) => a - b);
+    let gap = 0;
+    let at = 0;
+    for (let k = 1; k < xs.length; k++) {
+      const mid = (xs[k] + xs[k - 1]) / 2;
+      if (L.checkpoints.some((c) => mid > c - 520 && mid < c + 520)) continue;
+      if (xs[k] - xs[k - 1] > gap) { gap = xs[k] - xs[k - 1]; at = mid; }
+    }
+    const tail = L.exit - xs[xs.length - 1];
+    if (tail > gap) { gap = tail; at = (L.exit + xs[xs.length - 1]) / 2; }
+    return { gap, at };
+  };
+  for (let pass = 0; pass < 8; pass++) {
+    const { gap, at } = emptyGap();
+    if (gap <= 760) break;
+    let bestI = -1;
+    let bestD = 1e9;
+    for (let i = 0; i < L.foes.length; i++) {
+      const d = Math.abs(L.foes[i][1] - at);
+      if (d < bestD) { bestD = d; bestI = i; }
+    }
+    if (bestI < 0) break;
+    const before = [...L.foes[bestI]] as [FoeType, number, number?];
+    const kind = kinds[bestI];
+    let pick: { x: number; y?: number } | null = null;
+    let pd = 1e9;
+    for (const c of slots(kind)) {
+      if (zone(c.x)) continue;
+      const y = kind === 'plat' && c.y != null ? c.y : kind === 'fly' ? fy(L.foes[bestI]) : floor(c.x);
+      const ox = L.foes[bestI][1];
+      const oy = L.foes[bestI][2];
+      L.foes[bestI][1] = c.x;
+      if (kind === 'plat' && c.y != null) L.foes[bestI][2] = c.y;
+      const ok = sep(bestI, c.x, y) >= MIN;
+      L.foes[bestI][1] = ox;
+      L.foes[bestI][2] = oy;
+      if (!ok) continue;
+      const d = Math.abs(c.x - at);
+      if (d < pd) { pd = d; pick = c; }
+    }
+    if (!pick || pd > 180) break;
+    L.foes[bestI][1] = pick.x;
+    if (kind === 'plat' && pick.y != null) L.foes[bestI][2] = pick.y;
+    const after = emptyGap().gap;
+    if (after >= gap - 10) { L.foes[bestI] = before; break; }
+  }
+  return L;
+}
+
 export const LEVELS: LevelDef[] = [
   // ---- World 1: Dark Forest. Rolling floor, root stairways, hollow logs, a climb into the canopy and back down. ----
   route('The Whispering Mire', 'Dark forest outskirts', [
@@ -185,3 +353,5 @@ export const LEVELS: LevelDef[] = [
   ].join(' ')),
   arena('The Oaken Throne', 'Main boss: The Gnome King', 'king', [[210, 630, 200], [500, 515, 190], [855, 610, 200], [1210, 515, 190], [1490, 630, 200]]),
 ];
+
+LEVELS.forEach((L, i) => { if (i % 4 !== 3) spaceFoes(L); });
