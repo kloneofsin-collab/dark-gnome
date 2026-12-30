@@ -354,4 +354,55 @@ export const LEVELS: LevelDef[] = [
   arena('The Oaken Throne', 'Main boss: The Gnome King', 'king', [[210, 630, 200], [500, 515, 190], [855, 610, 200], [1210, 515, 190], [1490, 630, 200]]),
 ];
 
-LEVELS.forEach((L, i) => { if (i % 4 !== 3) spaceFoes(L); });
+/** A few more enemies in worlds 2-6, placed in the largest gaps and then spaced like the rest. */
+function reinforce(L: LevelDef, extra: number): void {
+  const pool = L.foes.filter((f) => f[2] == null);
+  if (!pool.length) return;
+  for (let k = 0; k < extra; k++) {
+    const xs = L.foes.map((f) => f[1]).sort((a, b) => a - b);
+    let gap = 0;
+    let at = 0;
+    for (let i = 1; i < xs.length; i++) if (xs[i] - xs[i - 1] > gap) { gap = xs[i] - xs[i - 1]; at = (xs[i] + xs[i - 1]) / 2; }
+    if (L.exit - xs[xs.length - 1] > gap) at = (L.exit + xs[xs.length - 1]) / 2;
+    const src = pool[k % pool.length];
+    // Stand on solid ground: the gap between enemies may be a pit, so use the nearest ground spot.
+    let x = Math.round(at);
+    if (!L.ground.some((g) => x >= g[0] + 40 && x <= g[1] - 40)) {
+      let best = Infinity;
+      for (const g of L.ground) for (const c of [g[0] + 40, g[1] - 40, (g[0] + g[1]) / 2]) {
+        if (c < g[0] + 40 || c > g[1] - 40) continue;
+        if (Math.abs(c - at) < best) { best = Math.abs(c - at); x = Math.round(c); }
+      }
+    }
+    L.foes.push([src[0], x]);
+  }
+  spaceFoes(L);
+  // If the level is too crowded to space everyone, drop the extras that break the spacing rules.
+  const floor = (x: number): number => {
+    let best = 9999;
+    for (const h of L.ground) if (x >= h[0] && x <= h[1]) best = Math.min(best, h[2]);
+    return best;
+  };
+  const bad = (i: number): boolean => {
+    const f = L.foes[i];
+    if (f[1] < 1220 || L.checkpoints.some((c) => Math.abs(f[1] - c) < 290)) return true;
+    return L.foes.some((o, k) => k !== i && Math.hypot(o[1] - f[1], (o[2] ?? floor(o[1])) - (f[2] ?? floor(f[1]))) < 124);
+  };
+  for (let guard = 0; guard < extra + 2; guard++) {
+    const idx = L.foes.findIndex((_, i) => bad(i));
+    if (idx < 0 || L.foes.length <= pool.length) break;
+    // remove an added enemy involved in the problem, preferring the offender itself
+    const added = L.foes.length - pool.length;
+    if (idx >= pool.length) L.foes.splice(idx, 1);
+    else L.foes.splice(L.foes.length - 1, 1);
+    void added;
+    spaceFoes(L);
+  }
+}
+
+LEVELS.forEach((L, i) => {
+  if (i % 4 === 3) return;
+  const world = Math.floor(i / 4);
+  if (world >= 1) reinforce(L, world >= 3 ? 3 : 2);
+  spaceFoes(L);
+});

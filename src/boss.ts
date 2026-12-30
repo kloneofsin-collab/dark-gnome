@@ -117,7 +117,7 @@ export function stepBoss(s: Play, b: Foe, dt: number): void {
         else quake(s, b, b.x);
       }
     } else tex(b.lastAtk === 'slam' ? 'hit' : 'wind');
-    if (b.tm <= 0 && b.y >= b.home) { b.st = 'walk'; b.vx = 0; b.vy = 0; b.cd = (b.lastAtk === 'blink' ? 0.35 : 1.4 - ((b.phase - 1) / (last - 1)) * 0.6) * (b.t === 'king' ? 0.92 : 1); }
+    if (b.tm <= 0 && b.y >= b.home) { b.st = 'walk'; b.vx = 0; b.vy = 0; b.cd = (b.lastAtk === 'blink' ? 0.35 : 1.4 - ((b.phase - 1) / (last - 1)) * 0.6) * (b.t === 'king' ? 0.92 : 1) * (b.phase > 1 ? 0.88 : 1); }
   }
   b.x = Math.max(b.x0, Math.min(b.x1, b.x));
   if (b.st !== 'hit' && b.y < b.home) b.y = Math.min(b.home, b.y + 900 * dt);
@@ -590,7 +590,7 @@ function stepNightbloom(s: Play, b: Foe, dt: number): void {
     else if (b.man !== 'low') flyTo(s, b, b.x + Math.sin(b.fly * 2) * 30, cruise, 140, dt);
     if (b.tm <= 0) {
       b.st = 'walk';
-      b.cd = (b.lastAtk === 'blink' ? 0.45 : 1.35 - ((b.phase - 1) / (last - 1)) * 0.55);
+      b.cd = (b.lastAtk === 'blink' ? 0.45 : 1.35 - ((b.phase - 1) / (last - 1)) * 0.55) * (b.phase > 1 ? 0.88 : 1);
       if (b.man === 'diving' || b.man === 'dive') { b.man = 'rise'; b.manT = 0.8; }
     }
   }

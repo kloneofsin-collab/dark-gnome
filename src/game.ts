@@ -30,6 +30,18 @@ export interface Foe {
   ay: number;
   /** Time Nightbloom has spent flying high since her last low hover. */
   dipWait: number;
+  /** Chasing across surfaces: airborne after stepping or leaping off, and the surface it left. */
+  air: boolean;
+  leaveY: number;
+  /** Seconds of hesitation left at an edge before stepping down. */
+  edge: number;
+  edgePlan: { x: number; y: number; vx: number; vy: number } | null;
+  edgeCd: number;
+  /** Seconds since the player was last seen. */
+  lost: number;
+  hopCd: number;
+  safeX: number;
+  safeY: number;
 }
 interface Slab { a: number; b: number; y: number; solid: boolean; main: boolean }
 
@@ -111,7 +123,7 @@ export class Play extends Phaser.Scene {
     this.paused = false; this.over = ''; this.stop = 0; this.clock = 0; this.slowmo = 0; this.acc = 0;
     this.foes = []; this.orbs = []; this.curses = []; this.shots = []; this.loot = []; this.markers = []; this.arcs = [];
     this.texts = []; this.spores = []; this.fogs = []; this.flames = []; this.totems = []; this.portal = []; this.boss = null; this.water = []; this.sx = 0; this.sy = 0;
-    this.hard = 1 + this.level * 0.05;
+    this.hard = (1 + this.level * 0.05) * (1.25 + Math.floor(this.level / 4) * 0.03);
     this.def = BOSSES[L.foes[0][0]] ?? null;
     this.slabs = [
       ...L.ground.map(([a, b, y, k]) => ({ a, b, y, solid: !k, main: true })),
@@ -389,8 +401,8 @@ export class Play extends Phaser.Scene {
     if (boss) { x0 = 120; x1 = this.L.length - 120; }
     const inf = SHEETS[t];
     const spr = this.add.sprite(x, gy, t, 'walk0').setOrigin(inf.ox, inf.oy).setScale(SPRITE_SCALE).setDepth(boss ? 13.5 : 14);
-    const hp = Math.round(d.hp * (boss ? 1.2 : 1.25 + this.level * 0.19));
-    const f: Foe = { t, d, spr, x, y: gy, hp, max: hp, dir: -1, st: 'walk', tm: 0, cd: 0.6 + Math.random() * 0.6, stone: 0, cursed: false, flash: 0, x0, x1, ph: Math.random(), home: gy, slow: 0, dead: false, vx: 0, vy: 0, hitDone: false, seen: false, phase: 1, lastAtk: '', blink: 0, lag: hp, daze: 0, wait: 0, man: '', manT: 0, fly: 0, ax: x, ay: gy, dipWait: 0 };
+    const hp = Math.round(d.hp * (boss ? 1.2 : (1.25 + this.level * 0.19) * (1 + Math.floor(this.level / 4) * 0.05)));
+    const f: Foe = { t, d, spr, x, y: gy, hp, max: hp, dir: -1, st: 'walk', tm: 0, cd: 0.6 + Math.random() * 0.6, stone: 0, cursed: false, flash: 0, x0, x1, ph: Math.random(), home: gy, slow: 0, dead: false, vx: 0, vy: 0, hitDone: false, seen: false, phase: 1, lastAtk: '', blink: 0, lag: hp, daze: 0, wait: 0, man: '', manT: 0, fly: 0, ax: x, ay: gy, dipWait: 0, air: false, leaveY: gy, edge: 0, edgePlan: null, edgeCd: 0, lost: 0, hopCd: 0.5 + Math.random(), safeX: x, safeY: gy };
     if (t === 'lurker') { f.st = 'sleep'; f.dir = 1; }
     if (boss) { this.boss = f; f.st = 'intro'; f.tm = 1.6; }
     this.foes.push(f);
@@ -609,7 +621,7 @@ export class Play extends Phaser.Scene {
     }
     for (let i = 0; i < n; i++) this.drop('shard', f.x, cy, 1);
     for (let i = 0; i < 4; i++) this.drop('xp', f.x, cy, f.d.xp / 4);
-    if (Math.random() < 0.13 || (this.def && Math.random() < 0.5)) this.drop('heart', f.x, cy, 1);
+    if (Math.random() < 0.08 || (this.def && Math.random() < 0.35)) this.drop('heart', f.x, cy, 1);
     const s = f.spr;
     if (stone) s.destroy();
     else this.tweens.add({ targets: s, alpha: 0, angle: -f.dir * 70, y: s.y + 6, duration: 260, onComplete: () => s.destroy() });
@@ -873,6 +885,210 @@ export class Play extends Phaser.Scene {
     this.markers = keep;
   }
 
+
+  // ---------- chasing across surfaces ----------
+  private wings(f: Foe): boolean { return f.d.ai === 'fly' || f.d.ai === 'flyshoot'; }
+
+  /** The surface a grounded foe is standing on. */
+  private surfaceOf(f: Foe): Slab | null {
+    let best: Slab | null = null;
+    for (const q of this.slabs) if (f.x >= q.a - 2 && f.x <= q.b + 2 && Math.abs(q.y - f.home) < 3 && (!best || Math.abs(q.y - f.y) < Math.abs(best.y - f.y))) best = q;
+    return best;
+  }
+
+  private dropLimit(f: Foe): number {
+    if (f.d.ai === 'hop') return 260;
+    if (f.d.ai === 'slam' || f.d.ai === 'shield') return 170;
+    return 210;
+  }
+
+  private onThorns(x: number, y: number): boolean {
+    return this.L.thorns.some(([tx, tw, ty]) => x > tx - 16 && x < tx + tw + 16 && Math.abs(ty - y) < 3);
+  }
+
+  /** Highest surface under x strictly below y; 9999 if there is none (a pit). */
+  private below(x: number, y: number): Slab | null {
+    let best: Slab | null = null;
+    for (const q of this.slabs) if (x >= q.a && x <= q.b && q.y > y + 6 && (!best || q.y < best.y)) best = q;
+    return best;
+  }
+
+  /** Set patrol bounds and home to the surface the foe stands on now. */
+  private adoptSurface(f: Foe, q: Slab): void {
+    f.home = q.y;
+    f.y = q.y;
+    f.x = Phaser.Math.Clamp(f.x, q.a + 4, q.b - 4);
+    if (q.main) {
+      const gr = this.L.ground.find((h) => Math.abs(h[2] - q.y) < 3 && f.x >= h[0] - 1 && f.x <= h[1] + 1);
+      f.x0 = Math.max(q.a + 26, f.x - 620); f.x1 = Math.min(q.b - 26, f.x + 620);
+      if (gr) {
+        for (const h of this.L.ground) {
+          if (h[0] === gr[1] && h[2] < gr[2] - 60) f.x1 = Math.min(f.x1, gr[1] - 34);
+          if (h[1] === gr[0] && h[2] < gr[2] - 60) f.x0 = Math.max(f.x0, gr[0] + 34);
+        }
+      }
+      for (const [tx, tw, ty] of this.L.thorns) {
+        if (Math.abs(ty - q.y) > 3) continue;
+        if (tx + tw < f.x) f.x0 = Math.max(f.x0, tx + tw + 30);
+        else if (tx > f.x) f.x1 = Math.min(f.x1, tx - 30);
+      }
+    } else {
+      f.x0 = q.a + 22; f.x1 = q.b - 22;
+    }
+    if (f.x1 < f.x0) { f.x0 = q.a + 8; f.x1 = q.b - 8; }
+    f.safeX = f.x; f.safeY = q.y;
+  }
+
+  /** Where a walker stepping off the edge in direction dir would land, if that is a safe, modest drop toward the player. */
+  private stepDownPlan(f: Foe, dir: number): { x: number; y: number; vx: number; vy: number } | null {
+    const q = this.surfaceOf(f);
+    if (!q) return null;
+    const edge = dir > 0 ? q.b : q.a;
+    if (Math.abs(edge - f.x) > 46) return null;
+    const limit = this.dropLimit(f);
+    const p = this.p;
+    // Only drop when the player is lower, or is across the gap and not above.
+    if ((p.x - f.x) * dir < -10) return null;
+    for (const d of [14, 40, 70, 100, 130, 160, 190]) {
+      const x = edge + dir * d;
+      if (x < 30 || x > this.L.length - 30) return null;
+      // still over the same surface? keep looking outward
+      if (x >= q.a && x <= q.b) continue;
+      const s = this.below(x, q.y);
+      if (!s) continue;
+      const drop = s.y - q.y;
+      if (drop > limit) return null;
+      if (this.onThorns(x, s.y)) return null;
+      // the player should be at or below this landing, not far above it
+      if (p.y < s.y - 70) return null;
+      const land = Phaser.Math.Clamp(x, s.a + 10, s.b - 10);
+      const gap = Math.abs(land - edge);
+      if (d <= 14) return { x: land, y: s.y, vx: dir * 70, vy: 0 };
+      // Leap across the gap on an arc that comes down on the landing spot.
+      const apex = 46;
+      const vy = -Math.sqrt(2 * 2000 * apex);
+      const t = (-vy + Math.sqrt(vy * vy + 2 * 2000 * drop)) / 2000;
+      const vx = dir * Math.min(460, gap / t);
+      return { x: land, y: s.y, vx, vy };
+    }
+    return null;
+  }
+
+  /** A small step up (about 60px) onto higher ground right beside the foe. */
+  private stepUpTarget(f: Foe, dir: number): Slab | null {
+    const q = this.surfaceOf(f);
+    if (!q || !q.main) return null;
+    const edge = dir > 0 ? q.b : q.a;
+    if (Math.abs(edge - f.x) > 40) return null;
+    const x = edge + dir * 12;
+    for (const s of this.slabs) {
+      if (!s.main || x < s.a || x > s.b) continue;
+      const rise = q.y - s.y;
+      if (rise > 4 && rise <= 62 && !this.onThorns(x, s.y)) return s;
+    }
+    return null;
+  }
+
+  /** Pick a leap for a frog: up onto a platform toward the player, or down/across toward the player. */
+  private frogLeap(f: Foe): { x: number; y: number; vx: number; vy: number } | null {
+    const p = this.p;
+    const dx = p.x - f.x;
+    const dir = dx < 0 ? -1 : 1;
+    let best: { x: number; y: number; score: number } | null = null;
+    for (const s of this.slabs) {
+      if (Math.abs(s.y - f.y) < 4 && f.x >= s.a && f.x <= s.b) continue;
+      const rise = f.y - s.y;
+      if (rise > 235 || rise < -260) continue;
+      // landing spot: the point on the platform closest to the player, kept inside it
+      const tx = Phaser.Math.Clamp(p.x, s.a + 18, s.b - 18);
+      const hx = tx - f.x;
+      if (Math.abs(hx) > 260 || hx * dir < -20) continue;
+      if (this.onThorns(tx, s.y)) continue;
+      // prefer surfaces that bring the frog closer to the player's height and position
+      const score = Math.abs(p.y - s.y) * 1.2 + Math.abs(p.x - tx) * 0.6 + Math.abs(hx) * 0.2;
+      if (!best || score < best.score) best = { x: tx, y: s.y, score };
+    }
+    if (!best) return null;
+    const here = Math.abs(p.y - f.y) * 1.2 + Math.abs(p.x - f.x) * 0.6;
+    if (best.score > here - 30) return null;
+    const g = 1900;
+    const rise = f.y - best.y;
+    const apex = Math.max(70, rise + 60);
+    const vy = -Math.sqrt(2 * g * apex);
+    const t = (-vy + Math.sqrt(Math.max(0, vy * vy + 2 * g * -rise))) / g;
+    const vx = Phaser.Math.Clamp((best.x - f.x) / Math.max(0.2, t), -420, 420);
+    return { x: best.x, y: best.y, vx, vy };
+  }
+
+  private launch(f: Foe, vx: number, vy: number): void {
+    f.air = true;
+    f.leaveY = f.y;
+    f.vx = vx;
+    f.vy = vy;
+    f.edge = 0;
+    f.edgePlan = null;
+  }
+
+  /** Airborne foe: gravity, then land on the first surface crossed while falling. */
+  private stepAir(f: Foe, dt: number): void {
+    const g = f.d.ai === 'hop' ? 1900 : 2000;
+    const oldY = f.y;
+    f.vy += g * dt;
+    f.x = Phaser.Math.Clamp(f.x + f.vx * dt, 30, this.L.length - 30);
+    f.y += f.vy * dt;
+    if (f.vy >= 0) {
+      let on: Slab | null = null;
+      // The surface it stepped off only counts again once the foe is clearly below it.
+      for (const q of this.slabs) if (f.x + 10 > q.a && f.x - 10 < q.b && oldY <= q.y + 6 && f.y >= q.y && (!on || q.y < on.y)) on = q;
+      if (on) {
+        this.adoptSurface(f, on);
+        f.air = false;
+        f.vx = 0; f.vy = 0;
+        f.st = 'walk';
+        f.cd = Math.max(f.cd, 0.35);
+        this.burst('dust', f.x, f.y, 6);
+        return;
+      }
+    }
+    if (f.y > f.leaveY + this.dropLimit(f) + 120 || f.y > 1100) {
+      // Should never happen: recover onto the last safe spot.
+      f.x = f.safeX; f.y = f.safeY; f.home = f.safeY; f.air = false; f.vx = 0; f.vy = 0;
+    }
+  }
+
+  /** Keep chasing foes on the same surface from stacking up. */
+  private separate(f: Foe): void {
+    for (const o of this.foes) {
+      if (o === f || o.dead || o.air || this.wings(o) || o.d.ai === 'boss') continue;
+      if (Math.abs(o.y - f.y) > 12) continue;
+      const d = f.x - o.x;
+      if (Math.abs(d) < 44) {
+        const push = (44 - Math.abs(d)) * 0.5 * (d === 0 ? (f.ph > 0.5 ? 1 : -1) : Math.sign(d));
+        const nx = f.x + push;
+        const q = this.surfaceOf(f);
+        if (q && nx > q.a + 6 && nx < q.b - 6) f.x = nx;
+      }
+    }
+  }
+
+  /** Simulate an arc from (x, y) and return the surface it comes down on, or null if it falls into a pit. */
+  private arcLanding(x: number, y: number, vx: number, vy: number, g: number): Slab | null {
+    const dt = 1 / 120;
+    for (let i = 0; i < 600; i++) {
+      const oldY = y;
+      vy += g * dt;
+      x += vx * dt;
+      y += vy * dt;
+      if (vy >= 0) {
+        let on: Slab | null = null;
+        for (const q of this.slabs) if (x + 10 > q.a && x - 10 < q.b && oldY <= q.y + 6 && y >= q.y && (!on || q.y < on.y)) on = q;
+        if (on) return this.onThorns(x, on.y) ? null : on;
+      }
+      if (y > 1000) return null;
+    }
+    return null;
+  }
+
   private stepFoe(f: Foe, dt: number): void {
     const p = this.p;
     f.flash -= dt;
@@ -882,7 +1098,8 @@ export class Play extends Phaser.Scene {
       // far away, but stone still wears off and a petrified body still falls
       if (f.stone > 0) {
         f.stone -= dt;
-        if (f.d.ai === 'fly' || f.d.ai === 'flyshoot') { const fl = this.floorAt(f.x, 1); if (f.y < fl) f.y = Math.min(fl, f.y + 380 * dt); }
+        if (f.air) this.stepAir(f, dt);
+        else if (f.d.ai === 'fly' || f.d.ai === 'flyshoot') { const fl = this.floorAt(f.x, 1); if (f.y < fl) f.y = Math.min(fl, f.y + 380 * dt); }
         else if (f.y < f.home) f.y = Math.min(f.home, f.y + 620 * dt);
         if (f.stone <= 0) { f.cursed = false; f.cd = 0.9; f.daze = 0.7; if (f.st !== 'sleep') f.st = 'walk'; }
       } else if (f.daze > 0) f.daze -= dt;
@@ -890,7 +1107,8 @@ export class Play extends Phaser.Scene {
     }
     if (f.stone > 0) {
       f.stone -= dt;
-      if (f.d.ai !== 'fly' && f.d.ai !== 'flyshoot') { if (f.y < f.home) f.y = Math.min(f.home, f.y + 620 * dt); }
+      if (f.air) this.stepAir(f, dt);
+      else if (f.d.ai !== 'fly' && f.d.ai !== 'flyshoot') { if (f.y < f.home) f.y = Math.min(f.home, f.y + 620 * dt); }
       else { const fl = this.floorAt(f.x, 1); if (f.y < fl) f.y = Math.min(fl, f.y + 380 * dt); }
       f.spr.setPosition(f.x + (f.stone < 1 ? Math.sin(this.clock * 60) * 1.8 : 0), f.y);
       if (f.stone <= 0) { this.burst('stone', f.x, f.y - f.d.h / 2, 8); f.cursed = false; f.cd = 0.9; f.daze = 0.7; f.vx = 0; f.vy = 0; if (f.st !== 'sleep') f.st = 'walk'; } else {
@@ -905,7 +1123,9 @@ export class Play extends Phaser.Scene {
     const alive = !this.over;
     const heat = Math.min(1, this.level / 23);
     const sees = alive && ax < (f.seen ? 980 + heat * 220 : 720 + heat * 220) && Math.abs(dy) < 360 + heat * 100;
-    if (sees) f.seen = true;
+    if (sees) { f.seen = true; f.lost = 0; } else f.lost += dt;
+    f.edgeCd -= dt;
+    f.hopCd -= dt;
     f.cd -= dt;
     f.tm -= dt;
     f.blink -= dt;
@@ -915,9 +1135,17 @@ export class Play extends Phaser.Scene {
     let mv = 0;
     if (f.daze > 0) {
       f.daze -= dt;
-      if (!wings && f.y < f.home) f.y = Math.min(f.home, f.y + 620 * dt);
+      if (f.air) this.stepAir(f, dt);
+      else if (!wings && f.y < f.home) f.y = Math.min(f.home, f.y + 620 * dt);
       this.paint(f);
       if (f.daze > 0.2 && Math.sin(this.clock * 12) > 0.3) f.spr.setTint(0xb8c4c0);
+      return;
+    }
+    if (f.air) {
+      this.stepAir(f, dt);
+      f.ph = (f.ph + dt * 2) % 1;
+      if (!f.air && alive && ax < D.w * 0.42 + 12 && p.y > f.y - D.h * 0.8 && p.y - 80 < f.y) this.hurtPlayer(Math.round(D.dmg * 0.6), f.x);
+      this.paint(f);
       return;
     }
     if (f.st === 'sleep') {
@@ -925,15 +1153,34 @@ export class Play extends Phaser.Scene {
       this.paint(f);
       return;
     }
-    if (f.st === 'walk') {
-      if (sees) {
+    const hunt = alive && (sees || (f.seen && f.lost < 3.2));
+    if (f.edge > 0 && f.st === 'walk') {
+      // Hesitating at the edge (or crouching before a leap): hold still, then go.
+      f.edge -= dt;
+      mv = 0;
+      if (f.edge <= 0 && f.edgePlan) {
+        const plan = f.edgePlan;
+        if (ai === 'hop') f.dir = plan.vx < 0 ? -1 : 1;
+        else {
+          // Step past the edge so the drop starts over the lower surface or the gap.
+          const q = this.surfaceOf(f);
+          if (q) f.x = plan.vx < 0 ? q.a - 12 : q.b + 12;
+        }
+        this.launch(f, plan.vx, plan.vy);
+        if (ai === 'hop') { this.burst('dust', f.x, f.y, 6); sfx('jump'); }
+      } else if (!hunt) { f.edge = 0; f.edgePlan = null; }
+    } else if (f.st === 'walk') {
+      if (hunt) {
         f.dir = dx < 0 ? -1 : 1;
         const ranged = ai === 'lob' || ai === 'aim' || ai === 'fan';
         if (wings) mv = ax > (ai === 'fly' ? 190 : 300) ? 1 : 0;
+        else if (ai === 'hop') mv = 0;
         else if (ranged) mv = ax < 150 ? -1 : ax > D.range * 0.72 ? 1 : 0;
         else mv = ax > D.range * 0.62 ? 1 : 0;
+        // The player is on another surface: keep moving toward them so the edge can be stepped off.
+        if (!wings && ai !== 'hop' && Math.abs(dy) > 36 && mv === 0 && ax > 8) mv = ranged && ax < 150 ? -1 : 1;
         const onLine = wings || ranged || Math.abs(dy) < (ai === 'hop' ? 210 : 130);
-        if (f.cd <= 0 && ax < D.range && onLine) { f.st = 'wind'; f.tm = D.wind; f.hitDone = false; if (ai === 'slam' || ai === 'charge') sfx('warn'); }
+        if (sees && f.cd <= 0 && ax < D.range && onLine) { f.st = 'wind'; f.tm = D.wind; f.hitDone = false; if (ai === 'slam' || ai === 'charge') sfx('warn'); }
         if (f.t === 'mage' && ax < 130 && f.blink <= 0) {
           f.blink = 4;
           this.burst('seeker', f.x, f.y - 45, 16);
@@ -942,34 +1189,91 @@ export class Play extends Phaser.Scene {
           this.burst('seeker', f.x, f.y - 45, 16);
           f.cd = 0.4;
         }
+        // Frogs leap toward the player across surfaces.
+        if (ai === 'hop' && f.st === 'walk' && f.hopCd <= 0 && (Math.abs(dy) > 40 || ax > 150)) {
+          let leap = this.frogLeap(f);
+          f.hopCd = 0.9 + Math.random() * 0.5;
+          if (leap && !this.arcLanding(f.x, f.y, leap.vx, leap.vy, 1900)) leap = null;
+          if (leap) { f.edge = 0.38; f.edgePlan = leap; f.dir = leap.vx < 0 ? -1 : 1; }
+        }
       } else {
-        mv = 0.45;
+        mv = ai === 'hop' ? 0 : 0.45;
         if (f.x <= f.x0 + 4) { f.dir = 1; f.wait = 0.6; }
         else if (f.x >= f.x1 - 4) { f.dir = -1; f.wait = 0.6; }
         else if (f.wait > 0) { f.wait -= dt; mv = 0; }
         else if (Math.random() < dt * 0.25 && f.x > f.x0 + 30 && f.x < f.x1 - 30) f.dir *= -1;
       }
-      const chase = sees && mv > 0 ? 1.14 + heat * 0.42 : 1;
+      const chase = hunt && mv > 0 ? 1.14 + heat * 0.42 : 1;
       if (wings) {
-        const hy = f.home + Math.sin(this.clock * 2.2 + f.ph * 9) * 26;
-        f.y += (hy - f.y) * dt * 3;
+        let hy = f.home + Math.sin(this.clock * 2.2 + f.ph * 9) * 26;
+        if (hunt) {
+          // Flyers pursue in the air, staying clear of the floor and ledges.
+          const ty = Phaser.Math.Clamp(p.y - 46, 240, this.floorAt(f.x, 1) - 60);
+          hy = ty + Math.sin(this.clock * 2.2 + f.ph * 9) * 14;
+        }
+        f.y += (hy - f.y) * dt * (hunt ? 2.2 : 3);
         f.x = Phaser.Math.Clamp(f.x + f.dir * mv * D.speed * chase * dt, f.x0, f.x1);
         for (const q of this.L.plats) if (f.x > q[0] - 16 && f.x < q[0] + q[2] + 16 && f.y > q[1] - 50 && f.y < q[1] + 44) f.y += ((f.y > q[1] - 4 ? q[1] + 50 : q[1] - 56) - f.y) * Math.min(1, dt * 6);
-      } else f.x = Phaser.Math.Clamp(f.x + f.dir * mv * D.speed * chase * dt, f.x0, f.x1);
+      } else if (mv !== 0) {
+        const step = f.dir * mv * D.speed * chase * dt;
+        const nx = f.x + step;
+        const q = this.surfaceOf(f);
+        if (!hunt || !q) {
+          f.x = Phaser.Math.Clamp(nx, f.x0, f.x1);
+        } else if (nx > q.a + 8 && nx < q.b - 8) {
+          f.x = nx;
+        } else {
+          const dir = step > 0 ? 1 : -1;
+          const up = this.stepUpTarget(f, dir);
+          if (up) {
+            f.x = Phaser.Math.Clamp(nx + dir * 14, up.a + 8, up.b - 8);
+            this.adoptSurface(f, up);
+          } else {
+            f.x = dir > 0 ? Math.min(nx, q.b - 8) : Math.max(nx, q.a + 8);
+            if (f.edgeCd <= 0) {
+              const plan = this.stepDownPlan(f, dir);
+              if (plan) { f.edge = 0.34; f.edgePlan = plan; }
+              else f.edgeCd = 0.5;
+            }
+          }
+        }
+        if (hunt) this.separate(f);
+      }
       f.ph = (f.ph + dt * (wings ? 4 : ai === 'hop' ? 0.8 : Math.abs(mv) * 1.7 * (D.speed / 80) + (mv ? 0.2 : 0))) % 1;
     } else if (f.st === 'wind') {
       if (wings) f.ph = (f.ph + dt * 7) % 1;
       if (f.tm <= 0) { f.st = 'hit'; f.tm = 0.3; this.strike(f, dx, dy); }
     } else if (f.st === 'hit') {
       if (f.vx || f.vy) {
-        if (ai === 'hop') f.vy += 1900 * dt;
-        f.x = Phaser.Math.Clamp(f.x + f.vx * dt, f.x0, f.x1);
-        f.y += f.vy * dt;
-        if (wings) f.y = Math.min(f.y, this.floorAt(f.x, 1) - 4);
-        if (ai === 'hop' && f.y >= f.home) { f.y = f.home; f.vx = 0; f.vy = 0; f.tm = 0; this.burst('dust', f.x, f.y, 6); }
+        if (ai === 'hop') {
+          // Attack hop: a real arc that can land on another surface.
+          const oldY = f.y;
+          f.vy += 1900 * dt;
+          f.x = Phaser.Math.Clamp(f.x + f.vx * dt, 30, this.L.length - 30);
+          f.y += f.vy * dt;
+          let landed = false;
+          if (f.vy >= 0) {
+            let on: Slab | null = null;
+            for (const s of this.slabs) if (f.x + 10 > s.a && f.x - 10 < s.b && oldY <= s.y + 6 && f.y >= s.y && (!on || s.y < on.y)) on = s;
+            if (on && (on.y >= f.home - 4 || f.y >= on.y)) { this.adoptSurface(f, on); landed = true; }
+          }
+          if (!landed && f.y > f.home + 300) { f.x = f.safeX; f.y = f.safeY; f.home = f.safeY; landed = true; }
+          if (landed) {
+            if (f.y !== f.home) f.y = f.home;
+            f.vx = 0; f.vy = 0; f.tm = 0; this.burst('dust', f.x, f.y, 6);
+          }
+        } else {
+          f.x = Phaser.Math.Clamp(f.x + f.vx * dt, f.x0, f.x1);
+          f.y += f.vy * dt;
+          if (wings) f.y = Math.min(f.y, this.floorAt(f.x, 1) - 4);
+        }
         if (!f.hitDone && ax < D.w * 0.5 + (ai === 'charge' ? 52 : ai === 'hop' ? 14 : 34) && Math.abs(dy) < 74 && dx * f.dir > -20) { f.hitDone = true; this.hurtPlayer(D.dmg, f.x); }
       }
-      if (f.tm <= 0) { if (!wings) f.y = f.home; f.st = 'walk'; f.cd = D.cd * (0.84 - heat * 0.30) * (0.92 + Math.random() * 0.2); f.vx = 0; f.vy = 0; }
+      if (f.tm <= 0) {
+        if (ai === 'hop' && (f.y < f.home - 2 || !this.slabs.some((q) => f.x >= q.a - 3 && f.x <= q.b + 3 && Math.abs(q.y - f.y) < 4))) { f.air = true; f.leaveY = Math.min(f.y, f.home); }
+        else if (!wings) f.y = f.home;
+        f.st = 'walk'; f.cd = D.cd * (0.84 - heat * 0.30) * (0.92 + Math.random() * 0.2) * (ai === 'lob' || ai === 'aim' || ai === 'fan' || ai === 'flyshoot' ? 0.8 : 1); if (!f.air) { f.vx = 0; f.vy = 0; }
+      }
     }
     if (alive && ax < D.w * 0.42 + 12 && p.y > f.y - D.h * 0.8 && p.y - 80 < f.y) this.hurtPlayer(Math.round(D.dmg * 0.6), f.x);
     this.paint(f);
@@ -986,7 +1290,16 @@ export class Play extends Phaser.Scene {
       case 'charge': f.vx = f.dir * 560; f.tm = 0.46; this.burst('dust', f.x, f.y, 8); break;
       case 'fly': f.vx = (dx / l) * 420; f.vy = ((dy - 30) / l) * 420; f.tm = 0.7; break;
       case 'flyshoot': for (const a of [-0.14, 0.14]) { const b = Math.atan2(dy - 20, dx) + a; this.fire('petal', f.x + f.dir * 14, f.y - 26, Math.cos(b) * 330, Math.sin(b) * 330, D.dmg, 2); } sfx('seeker'); break;
-      case 'hop': f.vx = Phaser.Math.Clamp(dx / 0.78, -430, 430); f.vy = -740; f.tm = 1.2; this.burst('dust', f.x, f.y, 8); sfx('jump'); break;
+      case 'hop': {
+          // Attack hop toward the player, shortened if the full hop would come down in a pit.
+          f.vy = -740; f.tm = 1.2;
+          const want = Phaser.Math.Clamp(dx / 0.78, -430, 430);
+          f.vx = 0;
+          for (const k of [1, 0.8, 0.6, 0.45, 0.3, 0.15, 0]) {
+            if (this.arcLanding(f.x, f.y, want * k, -740, 1900)) { f.vx = want * k; break; }
+          }
+          break;
+        } this.burst('dust', f.x, f.y, 8); sfx('jump'); break;
       case 'slam':
         sfx('slam');
         this.shake(180, 0.006);
@@ -1022,9 +1335,9 @@ export class Play extends Phaser.Scene {
     s.setFlipX(f.dir < 0);
     const inf = SHEETS[f.t];
     s.setOrigin(f.dir < 0 ? 1 - inf.ox : inf.ox, inf.oy);
-    if (f.d.ai !== 'boss') s.setFrame(f.st === 'walk' ? 'walk' + Math.floor(f.ph * 6) : f.st);
+    if (f.d.ai !== 'boss') s.setFrame(f.air ? 'hit' : f.st === 'walk' ? 'walk' + Math.floor(f.ph * 6) : f.st);
     if (f.flash > 0) s.setTintFill(0xffffff);
-    else if (f.st === 'wind' && Math.sin(this.clock * 34) > 0) s.setTint(0xffa08a);
+    else if ((f.st === 'wind' || f.edge > 0) && Math.sin(this.clock * 34) > 0) s.setTint(0xffa08a);
     else if (f.slow > 0) s.setTint(0x9fb8b0);
     else s.clearTint();
   }
