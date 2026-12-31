@@ -15,6 +15,12 @@ export const MUSIC_CREDITS: Credit[] = [
   { slot: 'Great Tree Castle', title: 'Rites', artist: 'Kevin MacLeod', license: 'CC BY 4.0', licenseUrl: BY40, source: km('USUAN1100722'), note: '"Rites" Kevin MacLeod (incompetech.com). Licensed under Creative Commons: By Attribution 4.0 License ' + BY40 },
   { slot: 'Mini-bosses', title: 'Volatile Reaction', artist: 'Kevin MacLeod', license: 'CC BY 4.0', licenseUrl: BY40, source: km('USUAN1400039'), note: '"Volatile Reaction" Kevin MacLeod (incompetech.com). Licensed under Creative Commons: By Attribution 4.0 License ' + BY40 },
   { slot: 'Gnome King', title: 'Final Battle of the Dark Wizards', artist: 'Kevin MacLeod', license: 'CC BY 4.0', licenseUrl: BY40, source: km('USUAN1500085'), note: '"Final Battle of the Dark Wizards" Kevin MacLeod (incompetech.com). Licensed under Creative Commons: By Attribution 4.0 License ' + BY40 },
+  { slot: 'Troll Lands', title: 'Darkling', artist: 'Kevin MacLeod', license: 'CC BY 4.0', licenseUrl: BY40, source: km('USUAN1700050'), note: 'incompetech.com' },
+  { slot: 'Orc Wastes', title: 'Death and Axes', artist: 'Kevin MacLeod', license: 'CC BY 4.0', licenseUrl: BY40, source: km('USUAN1700049'), note: 'incompetech.com' },
+  { slot: 'Elven Woods', title: 'Hidden Past', artist: 'Kevin MacLeod', license: 'CC BY 4.0', licenseUrl: BY40, source: km('USUAN1600030'), note: 'incompetech.com' },
+  { slot: 'Dwarven Halls', title: 'Crossing the Chasm', artist: 'Kevin MacLeod', license: 'CC BY 4.0', licenseUrl: BY40, source: km('USUAN1700026'), note: 'incompetech.com' },
+  { slot: 'Castle Kingdom of Man', title: 'Crusade', artist: 'Kevin MacLeod', license: 'CC BY 4.0', licenseUrl: BY40, source: km('USUAN1100884'), note: 'incompetech.com' },
+  { slot: 'King of Man', title: 'Final Count', artist: 'Kevin MacLeod', license: 'CC BY 4.0', licenseUrl: BY40, source: km('USUAN1100657'), note: 'incompetech.com' },
   { slot: 'Victory', title: 'Victory Fanfare Short', artist: 'cynicmusic', license: 'CC0 1.0', licenseUrl: CC0, source: 'https://opengameart.org/content/victory-fanfare-short', note: '"Victory Fanfare Short" by cynicmusic (cynicmusic.com, pixelsphere.org). CC0 1.0 (public domain); credit not required.' },
   { slot: 'Defeat', title: 'Game Over Sad Short Music Clips (sadending1)', artist: 'Robin Lamb', license: 'CC0 1.0', licenseUrl: CC0, source: 'https://opengameart.org/content/game-over-sad-short-music-clips', note: '"sadending1" by Robin Lamb, from "Game Over Sad Short Music Clips". CC0 1.0 (public domain); credit not required.' },
 ];

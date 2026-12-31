@@ -5,7 +5,7 @@ import { buildBackdrop, groundCanvas, LAYER_W, PAD, platformCanvas, Theme, theme
 import { ledgeCanvas, RAIL, walkCanvas } from './art/worlds';
 import { rng } from './art/util';
 import { stepBoss } from './boss';
-import { BEATS, FALLEN_LINES, BossDef, BOSSES, FoeDef, FOES, FoeType, LevelDef, LEVELS, ORBS, OrbDef, XP_AT } from './data';
+import { BEATS, FALLEN_LINES, BossDef, BOSSES, FoeDef, FOES, FoeType, LevelDef, LEVELS, ORBS, OrbDef, XP_AT, FINAL_LEVEL, OrbId, worldOf } from './data';
 import { input } from './input';
 import { addXp, G, maxHp, orbMul, save, stoneTime, wandCd } from './state';
 import { ui } from './ui';
@@ -42,6 +42,11 @@ export interface Foe {
   hopCd: number;
   safeX: number;
   safeY: number;
+  lastOrb?: OrbId;
+  dipHits: number;
+  retreat: number;
+  pitAway: number;
+  pitEdge: number;
 }
 interface Slab { a: number; b: number; y: number; solid: boolean; main: boolean }
 
@@ -67,7 +72,9 @@ export class Play extends Phaser.Scene {
   /** Foes hit harder the deeper you go. */
   hard = 1;
   def: BossDef | null = null;
-  over: '' | 'dead' | 'won' = '';
+  over: '' | 'dead' | 'won' | 'chest' = '';
+  chests: { spr: Phaser.GameObjects.Image; x: number; y: number; amt: number; open: boolean }[] = [];
+  fairyChest: { spr: Phaser.GameObjects.Image; x: number; y: number; open: boolean; label: Phaser.GameObjects.Text } | null = null;
   stop = 0;
   clock = 0;
   slowmo = 0;
@@ -122,8 +129,9 @@ export class Play extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { this.time.timeScale = 1; });
     this.paused = false; this.over = ''; this.stop = 0; this.clock = 0; this.slowmo = 0; this.acc = 0;
     this.foes = []; this.orbs = []; this.curses = []; this.shots = []; this.loot = []; this.markers = []; this.arcs = [];
-    this.texts = []; this.spores = []; this.fogs = []; this.flames = []; this.totems = []; this.portal = []; this.boss = null; this.water = []; this.sx = 0; this.sy = 0;
-    this.hard = (1 + this.level * 0.05) * (1.25 + Math.floor(this.level / 4) * 0.03);
+    this.texts = []; this.spores = []; this.fogs = []; this.flames = []; this.totems = []; this.portal = []; this.boss = null; this.water = []; this.sx = 0; this.sy = 0; this.chests = []; this.fairyChest = null;
+    const w = worldOf(this.level);
+    this.hard = (1 + Math.min(this.level, 23) * 0.05 + Math.max(0, this.level - 23) * 0.025) * (1.25 + Math.min(5, w) * 0.03 + Math.max(0, w - 5) * 0.02);
     this.def = BOSSES[L.foes[0][0]] ?? null;
     this.slabs = [
       ...L.ground.map(([a, b, y, k]) => ({ a, b, y, solid: !k, main: true })),
@@ -231,6 +239,11 @@ export class Play extends Phaser.Scene {
     }
     for (const [x, y, n] of L.shards) if (x > this.cp) for (let i = 0; i < n; i++) this.drop('shard', x + i * 34, y, 1, true);
     for (const [x, y] of L.hearts) if (x > this.cp) this.drop('heart', x, y, 1, true);
+    for (const [cx, cy, amt] of L.chests ?? []) {
+      if (cx <= this.cp) continue;
+      const spr = this.add.image(cx, cy + 2, 'chest').setOrigin(0.5, 1).setDepth(9);
+      this.chests.push({ spr, x: cx, y: cy, amt, open: false });
+    }
 
     for (let i = 0; i < 34; i++) {
       const k = 0.3 + Math.random() * 0.9;
@@ -301,11 +314,16 @@ export class Play extends Phaser.Scene {
       ['flower1', 'flower2', 'grass', 'fairylamp', 'flower3', 'grass', 'glowcap', 'skull'],
       ['planter', 'grass', 'barrel', 'grass', 'torch', 'planter'],
       ['banner', 'torch', 'planter', 'stained', 'torch', 'barrel', 'banner'],
-    ][world];
-    L.ground.forEach(([a, b, y, kind], i) => { if (kind === 'deck' && world >= 4) this.treeHouse(a, b, y, i); });
-    if (world === 5) for (const [a, b, y, kind] of L.ground) if (!kind && b - a > 500) this.prop('arch', (a + b) / 2 - 60, y + 5, 1.15, 7.4);
+      ['rock', 'skull', 'grave', 'grass', 'shrooms', 'rock', 'skull', 'barrel'],
+      ['skull', 'rock', 'torch', 'barrel', 'grave', 'skull', 'torch'],
+      ['flower1', 'flower3', 'grass', 'fairylamp', 'reeds', 'grass', 'glowcap'],
+      ['crystal1', 'torch', 'barrel', 'rock', 'crystal2', 'torch', 'banner'],
+      ['banner', 'torch', 'stained', 'barrel', 'planter', 'torch', 'banner'],
+    ][world] ?? ['rock', 'grass', 'torch'];
+    L.ground.forEach(([a, b, y, kind], i) => { if (kind === 'deck' && (world === 4 || world === 5)) this.treeHouse(a, b, y, i); });
+    if (world === 5 || world === 10) for (const [a, b, y, kind] of L.ground) if (!kind && b - a > 500) this.prop('arch', (a + b) / 2 - 60, y + 5, 1.15, 7.4);
     for (const [tx, tw, ty] of L.thorns) {
-      const tex = 'thorns' + [0, 1, 0, 3, 5, 5][world];
+      const tex = 'thorns' + ([0, 1, 0, 3, 5, 5, 0, 5, 3, 1, 5][world] ?? 0);
       const n = Math.max(2, Math.round(tw / 42));
       for (let i = 0; i < n; i++) this.prop(tex, tx + (tw * (i + 0.5)) / n, ty + 5, 1.05, 11).setFlipX(i % 2 === 1);
     }
@@ -401,8 +419,9 @@ export class Play extends Phaser.Scene {
     if (boss) { x0 = 120; x1 = this.L.length - 120; }
     const inf = SHEETS[t];
     const spr = this.add.sprite(x, gy, t, 'walk0').setOrigin(inf.ox, inf.oy).setScale(SPRITE_SCALE).setDepth(boss ? 13.5 : 14);
-    const hp = Math.round(d.hp * (boss ? 1.2 : (1.25 + this.level * 0.19) * (1 + Math.floor(this.level / 4) * 0.05)));
-    const f: Foe = { t, d, spr, x, y: gy, hp, max: hp, dir: -1, st: 'walk', tm: 0, cd: 0.6 + Math.random() * 0.6, stone: 0, cursed: false, flash: 0, x0, x1, ph: Math.random(), home: gy, slow: 0, dead: false, vx: 0, vy: 0, hitDone: false, seen: false, phase: 1, lastAtk: '', blink: 0, lag: hp, daze: 0, wait: 0, man: '', manT: 0, fly: 0, ax: x, ay: gy, dipWait: 0, air: false, leaveY: gy, edge: 0, edgePlan: null, edgeCd: 0, lost: 0, hopCd: 0.5 + Math.random(), safeX: x, safeY: gy };
+    const w = worldOf(this.level);
+    const hp = Math.round(d.hp * (boss ? 1.2 : (1.25 + Math.min(this.level, 23) * 0.19 + Math.max(0, this.level - 23) * 0.14) * (1 + w * 0.05)));
+    const f: Foe = { t, d, spr, x, y: gy, hp, max: hp, dir: -1, st: 'walk', tm: 0, cd: 0.6 + Math.random() * 0.6, stone: 0, cursed: false, flash: 0, x0, x1, ph: Math.random(), home: gy, slow: 0, dead: false, vx: 0, vy: 0, hitDone: false, seen: false, phase: 1, lastAtk: '', blink: 0, lag: hp, daze: 0, wait: 0, man: '', manT: 0, fly: 0, ax: x, ay: gy, dipWait: 0, air: false, leaveY: gy, edge: 0, edgePlan: null, edgeCd: 0, lost: 0, hopCd: 0.5 + Math.random(), safeX: x, safeY: gy, dipHits: 0, retreat: 0, pitAway: 0, pitEdge: 0 };
     if (t === 'lurker') { f.st = 'sleep'; f.dir = 1; }
     if (boss) { this.boss = f; f.st = 'intro'; f.tm = 1.6; }
     this.foes.push(f);
@@ -492,6 +511,7 @@ export class Play extends Phaser.Scene {
   }
 
   private castWand(): void {
+    if (!G.run.hasWand) return;
     const p = this.p;
     p.wandCd = wandCd();
     p.wandT = 0.28;
@@ -553,16 +573,29 @@ export class Play extends Phaser.Scene {
     }
   }
 
-  hurtFoe(f: Foe, dmg: number, dir: number, src: 'orb' | 'aoe'): void {
+  hurtFoe(f: Foe, dmg: number, dir: number, src: 'orb' | 'aoe', orb?: OrbId): void {
     if (f.dead) return;
+    if (orb) f.lastOrb = orb;
     const top = this.headY(f) - 26;
     if (f.d.ai === 'boss') {
       if (f.st === 'phase' || f.st === 'intro') { this.popup('GUARDED', f.x, top, '#b8c0c4', 18); return; }
       if (f.slow > 0) dmg *= 1.5;
-      else if (f.t === 'oakshield' && src === 'orb' && dir === -f.dir && f.st === 'walk') {
+      else if ((f.t === 'oakshield' || f.t === 'gateboss') && src === 'orb' && dir === -f.dir && f.st === 'walk') {
         dmg *= 0.4;
         sfx('block');
         this.popup('BLOCKED', f.x, top, '#ffe08a', 20);
+      } else if (f.t === 'nightbloom' && (src === 'orb' || src === 'aoe') && (f.man === 'dip' || f.man === 'dipHold' || f.man === 'low')) {
+        // Fire orbs scorch Nightbloom's wings during her low dip, staggering and sinking her without needing the wand.
+        f.dipHits += dmg >= 40 ? 2 : 1;
+        if (f.dipHits >= 2) {
+          f.dipHits = 0;
+          f.slow = 3.2;
+          f.man = 'rise';
+          sfx('petrify');
+          this.burst('ember', f.x, f.y - 80, 22);
+          this.ring(f.x, f.y - 80, 140, 0xffa84a, 340);
+          this.popup('WINGS SCORCHED!', f.x, top - 16, '#ffd08a', 30);
+        }
       }
       sfx('bossHit');
     } else if (f.stone > 0) dmg *= 3;
@@ -602,24 +635,31 @@ export class Play extends Phaser.Scene {
     const cy = f.y - f.d.h * 0.5;
     const stone = f.stone > 0;
     this.stop = Math.max(this.stop, stone ? 0.09 : 0.045);
-    let n = f.d.shards;
     if (stone) {
-      n += 2 + Math.round(f.d.shards * 0.5);
-      sfx('shatter');
-      this.burst('stone', f.x, cy, 26);
+      sfx('shatterBoom');
+      this.burst('stone', f.x, cy, 44);
+      this.burst('dust', f.x, cy, 20);
+      this.ring(f.x, cy, 150, 0xc8dcd6, 360);
       this.popup('SHATTER!', f.x, this.headY(f) - 34, '#eafff8', 32);
-      this.shake(130, 0.004);
+      this.shake(220, 0.008);
       if (f.cursed) {
-        this.ring(f.x, cy, 190, 0xb9d8d0, 380);
-        this.burst('stone', f.x, cy, 26);
+        this.ring(f.x, cy, 210, 0xb9d8d0, 380);
+        this.burst('stone', f.x, cy, 28);
         for (const q of this.foes) if (q !== f && !q.dead && Math.hypot(q.x - f.x, q.y - f.y) < 215) this.hurtFoe(q, 46 * orbMul(), 0, 'aoe');
       }
     } else {
       sfx('hit');
-      this.burst('soul', f.x, cy, 14);
-      this.burst(f.d.ai === 'fly' ? 'leaf' : 'dust', f.x, cy, 10);
+      const oid = f.lastOrb;
+      if (oid) {
+        const od = ORBS.find((q) => q.id === oid)!;
+        this.burst(oid, f.x, cy, 26);
+        this.ring(f.x, cy, 110, od.color, 280);
+      } else {
+        this.burst('soul', f.x, cy, 14);
+      }
+      this.burst(f.d.ai === 'fly' ? 'leaf' : 'dust', f.x, cy, 8);
     }
-    for (let i = 0; i < n; i++) this.drop('shard', f.x, cy, 1);
+    // Regular enemies drop XP only (no diamond/shard drops).
     for (let i = 0; i < 4; i++) this.drop('xp', f.x, cy, f.d.xp / 4);
     if (Math.random() < 0.08 || (this.def && Math.random() < 0.35)) this.drop('heart', f.x, cy, 1);
     const s = f.spr;
@@ -658,14 +698,28 @@ export class Play extends Phaser.Scene {
       this.burst('gold', f.x, f.y - 90, 60);
       this.shake(600, 0.013);
       this.cameras.main.flash(420, 255, 225, 180);
-      for (let i = 0; i < 26; i++) this.drop('shard', f.x, f.y - 90, 1);
+      const reward = Math.max(26, f.d.shards);
+      for (let i = 0; i < reward; i++) this.drop('shard', f.x, f.y - 90, 1);
+      if (f.t === 'nightbloom') {
+        const cx = Phaser.Math.Clamp(f.x, 420, this.L.length - 420);
+        const cy = this.floorAt(cx, 0);
+        const spr = this.add.image(cx, cy + 2, 'fairyChest').setOrigin(0.5, 1).setDepth(10);
+        const label = this.add.text(cx, cy - 96, 'WALK TO OPEN CHEST', { fontFamily: 'Pirata One, serif', fontSize: '26px', color: '#a8ffe8', stroke: '#05070b', strokeThickness: 5 }).setOrigin(0.5).setDepth(26);
+        this.fairyChest = { spr, x: cx, y: cy, open: false, label };
+        this.burst('curse', cx, cy - 40, 28);
+        this.ring(cx, cy - 40, 160, 0x64f2c8, 420);
+        this.over = 'chest';
+        ui.toast('A Fairy Chest appears!', 'Walk up to the chest to claim the Wand of Stone.', 4500);
+      }
     });
-    this.time.delayedCall(4000, () => {
-      this.gather();
-      sfx('win');
-      if (this.level === LEVELS.length - 1) ui.victory();
-      else ui.levelDone(this.level);
-    });
+    if (f.t !== 'nightbloom') {
+      this.time.delayedCall(4000, () => {
+        this.gather();
+        sfx('win');
+        if (this.level === FINAL_LEVEL) ui.victory();
+        else ui.levelDone(this.level);
+      });
+    }
   }
 
   hurtPlayer(dmg: number, from: number): void {
@@ -756,7 +810,7 @@ export class Play extends Phaser.Scene {
 
   private stepPlayer(dt: number): void {
     const p = this.p;
-    const live = !this.over;
+    const live = !this.over || this.over === 'chest';
     const l = live && input.held('left');
     const r = live && input.held('right');
     const want = p.hurt > 0 ? p.vx : (r ? 1 : 0) * 285 - (l ? 1 : 0) * 285;
@@ -807,8 +861,33 @@ export class Play extends Phaser.Scene {
     }
     if (!live) return;
     if (input.held('fire') && p.orbCd <= 0 && p.hurt <= 0) this.shoot();
-    if (input.held('wand') && p.wandCd <= 0 && p.hurt <= 0) this.castWand();
+    if (G.run.hasWand && input.held('wand') && p.wandCd <= 0 && p.hurt <= 0) this.castWand();
 
+    for (const c of this.chests) if (!c.open && Math.abs(p.x - c.x) < 56 && Math.abs(p.y - c.y) < 76) {
+      c.open = true;
+      c.spr.setTexture('chestOpen');
+      G.run.shards += c.amt;
+      save();
+      sfx('upgrade');
+      this.burst('gold', c.x, c.y - 36, 20);
+      this.burst('seeker', c.x, c.y - 36, 12);
+      this.ring(c.x, c.y - 36, 110, 0x4fc4e8, 300);
+      this.popup('+' + c.amt + ' SHARDS', c.x, c.y - 78, '#a8f4ff', 28);
+    }
+    if (this.fairyChest && !this.fairyChest.open && Math.abs(p.x - this.fairyChest.x) < 66 && Math.abs(p.y - this.fairyChest.y) < 90) {
+      const fc = this.fairyChest;
+      fc.open = true;
+      fc.spr.setTexture('fairyChestOpen');
+      fc.label.destroy();
+      this.over = 'won';
+      this.gather();
+      sfx('win');
+      this.burst('curse', fc.x, fc.y - 50, 44);
+      this.burst('gold', fc.x, fc.y - 50, 32);
+      this.ring(fc.x, fc.y - 50, 260, 0x64f2c8, 520);
+      this.popup('WAND OF STONE!', fc.x, fc.y - 110, '#a8ffe8', 36);
+      this.time.delayedCall(950, () => ui.wandClaimed(this.level));
+    }
     for (const t of this.totems) if (t.x > this.cp && Math.abs(p.x - t.x) < 55) {
       this.cp = t.x;
       t.lit.setAlpha(1);
@@ -888,6 +967,9 @@ export class Play extends Phaser.Scene {
 
   // ---------- chasing across surfaces ----------
   private wings(f: Foe): boolean { return f.d.ai === 'fly' || f.d.ai === 'flyshoot'; }
+  private hasFloor(x: number): boolean {
+    return this.slabs.some((q) => x >= q.a - 4 && x <= q.b + 4);
+  }
 
   /** The surface a grounded foe is standing on. */
   private surfaceOf(f: Foe): Slab | null {
@@ -940,7 +1022,7 @@ export class Play extends Phaser.Scene {
   }
 
   /** Where a walker stepping off the edge in direction dir would land, if that is a safe, modest drop toward the player. */
-  private stepDownPlan(f: Foe, dir: number): { x: number; y: number; vx: number; vy: number } | null {
+  private stepDownPlan(f: Foe, dir: number, away = false): { x: number; y: number; vx: number; vy: number } | null {
     const q = this.surfaceOf(f);
     if (!q) return null;
     const edge = dir > 0 ? q.b : q.a;
@@ -948,7 +1030,7 @@ export class Play extends Phaser.Scene {
     const limit = this.dropLimit(f);
     const p = this.p;
     // Only drop when the player is lower, or is across the gap and not above.
-    if ((p.x - f.x) * dir < -10) return null;
+    if (!away && (p.x - f.x) * dir < -10) return null;
     for (const d of [14, 40, 70, 100, 130, 160, 190]) {
       const x = edge + dir * d;
       if (x < 30 || x > this.L.length - 30) return null;
@@ -960,7 +1042,7 @@ export class Play extends Phaser.Scene {
       if (drop > limit) return null;
       if (this.onThorns(x, s.y)) return null;
       // the player should be at or below this landing, not far above it
-      if (p.y < s.y - 70) return null;
+      if (!away && p.y < s.y - 70) return null;
       const land = Phaser.Math.Clamp(x, s.a + 10, s.b - 10);
       const gap = Math.abs(land - edge);
       if (d <= 14) return { x: land, y: s.y, vx: dir * 70, vy: 0 };
@@ -1099,7 +1181,7 @@ export class Play extends Phaser.Scene {
       if (f.stone > 0) {
         f.stone -= dt;
         if (f.air) this.stepAir(f, dt);
-        else if (f.d.ai === 'fly' || f.d.ai === 'flyshoot') { const fl = this.floorAt(f.x, 1); if (f.y < fl) f.y = Math.min(fl, f.y + 380 * dt); }
+        else if (f.d.ai === 'fly' || f.d.ai === 'flyshoot') { if (!this.hasFloor(f.x)) { f.y += 420 * dt; if (f.y > 1020) { f.dead = true; f.spr.destroy(); return; } } else { const fl = this.floorAt(f.x, 1); if (f.y < fl) f.y = Math.min(fl, f.y + 380 * dt); } }
         else if (f.y < f.home) f.y = Math.min(f.home, f.y + 620 * dt);
         if (f.stone <= 0) { f.cursed = false; f.cd = 0.9; f.daze = 0.7; if (f.st !== 'sleep') f.st = 'walk'; }
       } else if (f.daze > 0) f.daze -= dt;
@@ -1109,7 +1191,7 @@ export class Play extends Phaser.Scene {
       f.stone -= dt;
       if (f.air) this.stepAir(f, dt);
       else if (f.d.ai !== 'fly' && f.d.ai !== 'flyshoot') { if (f.y < f.home) f.y = Math.min(f.home, f.y + 620 * dt); }
-      else { const fl = this.floorAt(f.x, 1); if (f.y < fl) f.y = Math.min(fl, f.y + 380 * dt); }
+      else { if (!this.hasFloor(f.x)) { f.y += 420 * dt; if (f.y > 1020) { f.dead = true; f.spr.destroy(); return; } } else { const fl = this.floorAt(f.x, 1); if (f.y < fl) f.y = Math.min(fl, f.y + 380 * dt); } }
       f.spr.setPosition(f.x + (f.stone < 1 ? Math.sin(this.clock * 60) * 1.8 : 0), f.y);
       if (f.stone <= 0) { this.burst('stone', f.x, f.y - f.d.h / 2, 8); f.cursed = false; f.cd = 0.9; f.daze = 0.7; f.vx = 0; f.vy = 0; if (f.st !== 'sleep') f.st = 'walk'; } else {
         if (f.flash > 0) f.spr.setTintFill(0xffffff);
@@ -1121,12 +1203,12 @@ export class Play extends Phaser.Scene {
     const ax = Math.abs(dx);
     const dy = p.y - f.y;
     const alive = !this.over;
-    const heat = Math.min(1, this.level / 23);
+    const heat = Math.min(1, this.level / FINAL_LEVEL);
     const sees = alive && ax < (f.seen ? 980 + heat * 220 : 720 + heat * 220) && Math.abs(dy) < 360 + heat * 100;
     if (sees) { f.seen = true; f.lost = 0; } else f.lost += dt;
     f.edgeCd -= dt;
     f.hopCd -= dt;
-    f.cd -= dt;
+        f.cd -= dt;
     f.tm -= dt;
     f.blink -= dt;
     const D = f.d;
@@ -1171,7 +1253,8 @@ export class Play extends Phaser.Scene {
       } else if (!hunt) { f.edge = 0; f.edgePlan = null; }
     } else if (f.st === 'walk') {
       if (hunt) {
-        f.dir = dx < 0 ? -1 : 1;
+        // Turned away from a pit: keep patrolling away from it until the player gets close.
+        if (f.pitAway !== 0 && ax > 220 && Math.abs(p.x - f.pitEdge) > 260) { f.dir = f.pitAway; mv = ai === 'hop' ? 0 : 0.5; } else { f.pitAway = 0; f.dir = dx < 0 ? -1 : 1; }
         const ranged = ai === 'lob' || ai === 'aim' || ai === 'fan';
         if (wings) mv = ax > (ai === 'fly' ? 190 : 300) ? 1 : 0;
         else if (ai === 'hop') mv = 0;
@@ -1231,9 +1314,9 @@ export class Play extends Phaser.Scene {
           } else {
             f.x = dir > 0 ? Math.min(nx, q.b - 8) : Math.max(nx, q.a + 8);
             if (f.edgeCd <= 0) {
-              const plan = this.stepDownPlan(f, dir);
+              const plan = this.stepDownPlan(f, dir, hunt && f.pitAway !== 0 && Math.abs(p.x - f.x) > 220);
               if (plan) { f.edge = 0.34; f.edgePlan = plan; }
-              else f.edgeCd = 0.5;
+              else { f.edgeCd = 0.6; f.dir = -dir; f.pitAway = -dir; f.pitEdge = dir > 0 ? q.b : q.a; }
             }
           }
         }
@@ -1331,7 +1414,8 @@ export class Play extends Phaser.Scene {
   private paint(f: Foe): void {
     const s = f.spr;
     const hov = this.hover(f);
-    s.setPosition(f.x, f.y - hov);
+    const jx = f.d.ai === 'boss' && f.slow > 0 ? Math.sin(this.clock * 62) * 4.5 : 0;
+    s.setPosition(f.x + jx, f.y - hov);
     s.setFlipX(f.dir < 0);
     const inf = SHEETS[f.t];
     s.setOrigin(f.dir < 0 ? 1 - inf.ox : inf.ox, inf.oy);
@@ -1350,10 +1434,10 @@ export class Play extends Phaser.Scene {
       this.shake(200, 0.007);
       this.ring(o.x, o.y, 165, 0xff2a3a, 420);
       this.burst('nova', o.x, o.y, 34);
-      for (const f of this.foes) if (!f.dead && Math.abs(f.x - o.x) < 150 + f.d.w * 0.4 && Math.abs(f.y - f.d.h / 2 - o.y) < 130 + f.d.h * 0.4) this.hurtFoe(f, o.dmg * (f === foe ? 1 : 0.8), Math.sign(o.vx), 'aoe');
+      for (const f of this.foes) if (!f.dead && Math.abs(f.x - o.x) < 150 + f.d.w * 0.4 && Math.abs(f.y - f.d.h / 2 - o.y) < 130 + f.d.h * 0.4) this.hurtFoe(f, o.dmg * (f === foe ? 1 : 0.8), Math.sign(o.vx), 'aoe', k);
     } else {
       this.burst(k, o.x, o.y, 10);
-      if (foe) this.hurtFoe(foe, o.dmg, Math.sign(o.vx), 'orb');
+      if (foe) this.hurtFoe(foe, o.dmg, Math.sign(o.vx), 'orb', k);
     }
   }
 
@@ -1504,8 +1588,9 @@ export class Play extends Phaser.Scene {
     const od = ORBS.find((o) => o.id === G.run.orb)!;
     const show = this.over !== 'dead';
     this.handGlow.setVisible(show).setPosition(p.x + p.face * (suf === 'C' ? 26 : 12), p.y - 34).setTint(od.color).setAlpha(0.24 + Math.sin(c * 9) * 0.05 + (p.shoot > 0 ? 0.35 : 0));
-    this.wandGlow.setVisible(show).setPosition(p.x + p.face * 38, p.y - 62).setAlpha(p.wandT > 0 ? 0.6 : p.wandCd <= 0 ? 0.24 : 0.06);
-    if (show && p.wandCd <= 0 && Math.random() < 0.1) this.burst('curse', p.x + p.face * 38, p.y - 64, 1);
+    const hasW = show && G.run.hasWand;
+    this.wandGlow.setVisible(hasW).setPosition(p.x + p.face * 38, p.y - 62).setAlpha(p.wandT > 0 ? 0.6 : p.wandCd <= 0 ? 0.24 : 0.06);
+    if (hasW && p.wandCd <= 0 && Math.random() < 0.1) this.burst('curse', p.x + p.face * 38, p.y - 64, 1);
 
     // health bars
     const g = this.bars.clear();
@@ -1546,7 +1631,7 @@ export class Play extends Phaser.Scene {
     }
     for (const s of this.spores) {
       s.x -= (5 + s.k * 9) * dt;
-      s.y -= (6 + s.k * 11) * dt * (this.level === 23 ? 4 : 1);
+      s.y -= (6 + s.k * 11) * dt * (this.level === 23 || this.level === FINAL_LEVEL ? 4 : 1);
       const W = this.view.w + 60;
       const x = (((s.x - this.sx * s.k * 0.7) % W) + W) % W - 30;
       const y = ((s.y % this.view.h) + this.view.h) % this.view.h;
@@ -1610,7 +1695,7 @@ export class Play extends Phaser.Scene {
 
   private pushHud(): void {
     const p = this.p;
-    ui.hud({ hp: p.hp, max: maxHp(), wand: Phaser.Math.Clamp(p.wandCd / wandCd(), 0, 1), orb: Phaser.Math.Clamp(p.orbCd / 0.88, 0, 1), prog: this.L.exit > 0 ? p.x / this.L.exit : -1 });
+    ui.hud({ hp: p.hp, max: maxHp(), wand: G.run.hasWand ? Phaser.Math.Clamp(p.wandCd / wandCd(), 0, 1) : 1, wandSec: G.run.hasWand ? Math.max(0, p.wandCd) : 0, orb: Phaser.Math.Clamp(p.orbCd / 0.88, 0, 1), prog: this.L.exit > 0 ? p.x / this.L.exit : -1 });
     if (this.boss && !this.boss.dead && this.def) ui.boss({ name: this.boss.d.name, phases: this.def.phases.length, hp: this.boss.hp / this.boss.max, phase: this.boss.phase, slow: this.boss.slow > 0 });
   }
 }

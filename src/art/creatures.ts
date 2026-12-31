@@ -293,6 +293,129 @@ const nightbloom: Draw = (x, p, pass) => {
   line(x, [[8, -149], [14, -148], [19, -151]], '#8a1450', 2.4);
 };
 
+
+const twhelp: Draw = (x, p, pass) => {
+  const hop = p.a1 < 0 ? -12 : p.a1 > 0 ? 5 : 0;
+  if (pass) {
+    glow(x, 12, -32 + hop, 7, '#ffe060', 0.9);
+    glow(x, 20, -32 + hop, 7, '#ffe060', 0.9);
+    return;
+  }
+  // crouching/leaping bog-troll pup
+  for (const [bx, c] of [[-12, '#3a4a34'], [10, '#526846']] as [number, string][]) {
+    line(x, [[bx, -16 + hop], [bx - 8, -8 + hop], [bx + 6, 0]], c, 8);
+  }
+  blob(x, [[-24, -14 + hop], [-20, -38 + hop], [4, -46 + hop], [24, -36 + hop], [26, -16 + hop], [0, -10 + hop]], vgrad(x, -46 + hop, -10 + hop, '#6c8456', '#2e3c28'));
+  // mossy mane & tiny horns
+  poly(x, [[-4, -42 + hop], [-10, -56 + hop], [2, -45 + hop]], '#cfc8a8');
+  poly(x, [[10, -42 + hop], [16, -55 + hop], [18, -40 + hop]], '#cfc8a8');
+  oval(x, 12, -32 + hop, 3, 3, '#fff080');
+  oval(x, 20, -32 + hop, 2.8, 2.8, '#fff080');
+  // tusked grin
+  poly(x, [[10, -21 + hop], [13, -27 + hop], [16, -21 + hop]], '#f4eed8');
+  poly(x, [[19, -21 + hop], [22, -26 + hop], [24, -21 + hop]], '#f4eed8');
+};
+
+const tbrute: Draw = (x, p, pass) => {
+  const s = Math.sin(p.ph * TAU) * p.mv;
+  const up = p.a1;
+  if (pass) {
+    glow(x, 12, -74, 9, '#ffdf6a', 0.9);
+    glow(x, 22, -74, 9, '#ffdf6a', 0.9);
+    return;
+  }
+  line(x, [[-16 + s * 6, -24], [-18 + s * 6, 0]], '#323c2c', 15);
+  line(x, [[14 - s * 6, -24], [16 - s * 6, 0]], '#46543c', 16);
+  blob(x, [[-34, -20], [-36, -64], [-14, -82], [20, -80], [34, -56], [28, -20]], vgrad(x, -82, -20, '#627252', '#263022'));
+  blob(x, [[-2, -64], [2, -88], [24, -88], [30, -68], [16, -58]], vgrad(x, -88, -58, '#728460', '#34402c'));
+  // bone shoulder & heavy club
+  poly(x, [[-28, -68], [-38, -86], [-18, -74]], '#d2ccb4');
+  const cy = up > 0 ? -98 : up < 0 ? -10 : -46;
+  const cx = up > 0 ? 22 : 44;
+  line(x, [[14, -60], [cx, cy]], '#4f5e42', 13);
+  line(x, [[cx, cy], [cx + (up < 0 ? 18 : 8), cy - (up > 0 ? 34 : -26)]], '#5c3c22', 12);
+  oval(x, 12, -74, 3.2, 3, '#fff080');
+  oval(x, 22, -74, 3, 3, '#fff080');
+  poly(x, [[10, -64], [13, -71], [16, -64]], '#f0ead4');
+  poly(x, [[20, -64], [23, -70], [26, -64]], '#f0ead4');
+};
+
+const thurler: Draw = (x, p, pass) => {
+  const s = Math.sin(p.ph * TAU) * p.mv;
+  if (pass) {
+    glow(x, 10, -68, 8, '#ffe06a', 0.85);
+    glow(x, 20, -68, 8, '#ffe06a', 0.85);
+    return;
+  }
+  line(x, [[-12 + s * 6, -22], [-14 + s * 6, 0]], '#38403c', 12);
+  line(x, [[12 - s * 6, -22], [14 - s * 6, 0]], '#4c5650', 13);
+  blob(x, [[-26, -20], [-28, -58], [-8, -74], [18, -72], [28, -48], [22, -20]], vgrad(x, -74, -20, '#6a746c', '#2c3230'));
+  oval(x, 12, -68, 14, 13, '#7a847c');
+  // boulder held overhead on windup
+  if (p.a1 >= 0) oval(x, p.a1 > 0 ? 8 : 24, p.a1 > 0 ? -92 : -48, 14, 13, '#808892');
+  oval(x, 10, -68, 2.8, 2.6, '#fff080');
+  oval(x, 20, -68, 2.6, 2.6, '#fff080');
+};
+
+const owarg: Draw = (x, p, pass) => {
+  if (pass) {
+    glow(x, 24, -28, 7, '#ff6a2a', 0.95);
+    return;
+  }
+  for (const [bx, ph, c] of [[-18, 0, '#2a1a16'], [-8, 1.5, '#422822'], [12, 3.1, '#2a1a16'], [20, 4.5, '#4a2c24']] as [number, number, string][]) {
+    const m = Math.sin(p.ph * TAU + ph) * p.mv * 10;
+    line(x, [[bx, -20], [bx + m, 0]], c, 6);
+  }
+  blob(x, [[-28, -22], [-22, -38], [6, -38], [28, -32], [32, -20], [8, -16], [-20, -16]], vgrad(x, -38, -16, '#5c362c', '#261410'));
+  // spiky mane & snout
+  for (let i = -16; i <= 12; i += 7) poly(x, [[i, -36], [i + 3, -46], [i + 6, -36]], '#381e18');
+  poly(x, [[24, -30], [38, -26], [34, -18], [22, -20]], '#4c2c24');
+  oval(x, 24, -28, 2.6, 2.6, '#ff9a3a');
+  poly(x, [[28, -20], [30, -14], [32, -20]], '#f4eedc');
+};
+
+const ehawk: Draw = (x, p, pass) => {
+  const f = Math.sin(p.ph * TAU);
+  if (pass) {
+    glow(x, 12, -28, 10, '#ffe88a', 0.9);
+    glow(x, 0, -24, 26, '#a0e8ff', 0.35);
+    return;
+  }
+  for (const k of [-1, 1]) {
+    const ty = -34 - f * 18;
+    poly(x, [[k * 4, -26], [k * 22, ty - 8], [k * 44, ty], [k * 36, ty + 14], [k * 20, ty + 12], [k * 6, -16]], k < 0 ? '#7a9ab0' : '#d8eef4');
+  }
+  blob(x, [[-10, -26], [2, -38], [16, -32], [18, -20], [4, -12], [-8, -14]], vgrad(x, -38, -12, '#eef8fa', '#68869a'));
+  poly(x, [[14, -28], [24, -24], [14, -21]], '#e8b848');
+  oval(x, 11, -28, 2.6, 2.6, '#ffe878');
+};
+
+const trollboss: Draw = (x, p, pass) => {
+  const s = Math.sin(p.ph * TAU) * p.mv;
+  const up = p.a1;
+  if (pass) {
+    glow(x, 16, -148, 18, '#ffe060', 0.95);
+    glow(x, 38, -148, 18, '#ffe060', 0.95);
+    return;
+  }
+  // Colossal Grimjaw the Bridge-Breaker
+  line(x, [[-34 + s * 12, -48], [-38 + s * 12, 0]], '#2c3828', 28);
+  line(x, [[30 - s * 12, -48], [34 - s * 12, 0]], '#42523a', 30);
+  blob(x, [[-66, -40], [-72, -124], [-28, -164], [38, -160], [68, -110], [54, -40]], vgrad(x, -164, -40, '#607450', '#242e20'));
+  blob(x, [[-10, -130], [-2, -178], [46, -176], [56, -136], [28, -118]], vgrad(x, -178, -118, '#72885e', '#323e2a'));
+  // bone crown & tusks
+  for (const hx of [-2, 16, 36]) poly(x, [[hx - 6, -172], [hx, -200], [hx + 6, -172]], '#dcd6be');
+  poly(x, [[14, -126], [19, -142], [24, -126]], '#f4eed8');
+  poly(x, [[36, -126], [41, -140], [46, -126]], '#f4eed8');
+  // giant spiked bridge-timber club
+  const cy = up > 0 ? -196 : up < 0 ? -18 : -88;
+  const cx = up > 0 ? 44 : 84;
+  line(x, [[26, -118], [cx, cy]], '#4a5c3e', 24);
+  line(x, [[cx, cy], [cx + (up < 0 ? 36 : 16), cy - (up > 0 ? 64 : -48)]], '#58381e', 22);
+  oval(x, 16, -148, 5, 4.5, '#fff080');
+  oval(x, 38, -148, 4.8, 4.5, '#fff080');
+};
+
 export const CREATURES: Record<string, Creature> = {
   bat: { w: 110, h: 90, fx: 52, fy: 72, rim: '#a8a0ff', draw: bat },
   crawler: { w: 124, h: 92, fx: 58, fy: 82, rim: '#9ac0ff', draw: crawler },
@@ -304,4 +427,10 @@ export const CREATURES: Record<string, Creature> = {
   troll: { w: 380, h: 330, fx: 170, fy: 296, rim: '#a0b8ff', draw: troll },
   bogmother: { w: 330, h: 280, fx: 150, fy: 262, rim: '#d0f08a', draw: bogmother },
   nightbloom: { w: 300, h: 300, fx: 160, fy: 262, rim: '#ffb0f0', draw: nightbloom },
+  twhelp: { w: 96, h: 92, fx: 48, fy: 84, rim: '#b8e090', draw: twhelp },
+  tbrute: { w: 146, h: 142, fx: 66, fy: 132, rim: '#b8d090', draw: tbrute },
+  thurler: { w: 120, h: 126, fx: 56, fy: 116, rim: '#c0d0c8', draw: thurler },
+  owarg: { w: 110, h: 78, fx: 52, fy: 70, rim: '#ff9a6a', draw: owarg },
+  ehawk: { w: 110, h: 88, fx: 55, fy: 72, rim: '#c8f0ff', draw: ehawk },
+  trollboss: { w: 340, h: 290, fx: 150, fy: 268, rim: '#d0e8a0', draw: trollboss },
 };

@@ -12,12 +12,23 @@ export function stepBoss(s: Play, b: Foe, dt: number): void {
   const D = BOSSES[b.t]!;
   const p = s.p;
   const last = D.phases.length;
-  if (b.slow > 0) {
+  if (b.slow > 0 && b.st !== 'intro') {
     b.slow -= dt;
-    dt *= 0.45;
-    // a staggered leap loses its menace: it drops straight down and lands without a shockwave
-    if (b.st === 'hit' && b.lastAtk === 'leap') { b.vx = 0; b.vy = Math.max(b.vy, 200); }
-    if (b.st === 'hit' && b.lastAtk === 'charge') b.vx *= 0.9;
+    b.vx = 0;
+    b.vy = 0;
+    b.spr.setTexture(b.t, 'stone').clearTint();
+    if (Math.random() < dt * 16) s.burst('dust', b.x + (Math.random() - 0.5) * b.d.w * 0.7, b.y - Math.random() * b.d.h * 0.85, 2);
+    if (Math.random() < dt * 7) s.burst('stone', b.x + (Math.random() - 0.5) * b.d.w * 0.55, b.y - b.d.h * (0.25 + Math.random() * 0.55), 2);
+    if (b.slow <= 0) {
+      b.slow = 0;
+      sfx('shatter');
+      s.burst('stone', b.x, b.y - b.d.h * 0.5, 18);
+      s.burst('dust', b.x, b.y - b.d.h * 0.4, 12);
+      s.popup('BROKE FREE!', b.x, s.headY(b) - 36, '#d9e6e0', 26);
+      b.st = 'walk';
+      b.cd = Math.max(b.cd, 0.45);
+    }
+    return;
   }
   b.tm -= dt;
   b.cd -= dt;
@@ -117,7 +128,7 @@ export function stepBoss(s: Play, b: Foe, dt: number): void {
         else quake(s, b, b.x);
       }
     } else tex(b.lastAtk === 'slam' ? 'hit' : 'wind');
-    if (b.tm <= 0 && b.y >= b.home) { b.st = 'walk'; b.vx = 0; b.vy = 0; b.cd = (b.lastAtk === 'blink' ? 0.35 : 1.4 - ((b.phase - 1) / (last - 1)) * 0.6) * (b.t === 'king' ? 0.92 : 1) * (b.phase > 1 ? 0.88 : 1); }
+    if (b.tm <= 0 && b.y >= b.home) { b.st = 'walk'; b.vx = 0; b.vy = 0; b.cd = (b.lastAtk === 'blink' ? 0.35 : 1.4 - ((b.phase - 1) / (last - 1)) * 0.6) * (b.t === 'king' || b.t === 'manking' ? 0.92 : 1) * (b.phase > 1 ? 0.88 : 1); }
   }
   b.x = Math.max(b.x0, Math.min(b.x1, b.x));
   if (b.st !== 'hit' && b.y < b.home) b.y = Math.min(b.home, b.y + 900 * dt);
@@ -413,55 +424,21 @@ function stepNightbloom(s: Play, b: Foe, dt: number): void {
   }
 
   if (staggered) {
-    // stone-staggered wings: find the nearest clear gap and sink through it
-    face();
-    tex('wind');
-    const reach = (x: number): number => {
-      let y = b.y;
-      const floor = b.home - 6;
-      if (blocked(s, x, y, hw, b.d.h)) return b.y;
-      while (y < floor && !blocked(s, x, Math.min(floor, y + 6), hw, b.d.h)) y = Math.min(floor, y + 6);
-      return y;
-    };
-    const real = dt / 0.45;
-    const startX = b.x;
-    let target = b.x;
-    if (reach(b.x) < b.y + 70 && reach(b.x) < b.home - 10) {
-      let bestCost = Infinity;
-      for (let k = 1; k <= 60; k++) {
-        for (const side of [-1, 1]) {
-          const cx = clamp(b.x + side * k * 10, b.x0, b.x1);
-          if (reach(cx) < Math.min(b.home - 10, b.y + 70)) continue;
-          let clear = true;
-          for (let d = 10; d <= Math.abs(cx - b.x); d += 10) {
-            if (blocked(s, b.x + side * d, b.y, hw, b.d.h)) { clear = false; break; }
-          }
-          if (clear && Math.abs(cx - b.x) < bestCost) {
-            // Leave a little room from the edge so drifting does not stop her.
-            const inner = clamp(cx + side * 10, b.x0, b.x1);
-            target = reach(inner) >= Math.min(b.home - 10, b.y + 70) ? inner : cx;
-            bestCost = Math.abs(cx - b.x);
-          }
-        }
-        if (bestCost < Infinity) break;
-      }
+    // Petrified: she hangs frozen in place, shuddering and cracking as she tries to break out.
+    b.vx = 0;
+    b.vy = 0;
+    if (b.st === 'wind' || b.st === 'hit') b.st = 'walk';
+    b.spr.setTexture(b.t, 'stone').clearTint();
+    if (Math.random() < dt * 16) s.burst('dust', b.x + (Math.random() - 0.5) * b.d.w * 0.7, b.y - b.d.h * 0.5 - Math.random() * b.d.h * 0.4, 2);
+    if (Math.random() < dt * 7) s.burst('stone', b.x + (Math.random() - 0.5) * b.d.w * 0.55, b.y - b.d.h * (0.3 + Math.random() * 0.5), 2);
+    if (b.slow <= 0) {
+      b.slow = 0;
+      sfx('shatter');
+      s.burst('stone', b.x, b.y - b.d.h * 0.5, 18);
+      s.popup('BROKE FREE!', b.x, s.headY(b) - 36, '#d9e6e0', 26);
+      b.man = 'rise';
+      b.manT = 0.9;
     }
-    b.ax = target;
-    if (Math.abs(target - b.x) > 1) {
-      const nx = b.x + Math.sign(target - b.x) * Math.min(Math.abs(target - b.x), 650 * real);
-      if (!blocked(s, nx, b.y, hw, b.d.h)) b.x = nx;
-    }
-    const down = Math.min(b.home - 6, b.y + 150 * real);
-    if (down > b.y && !blocked(s, b.x, down, hw, b.d.h)) b.y = down;
-    else {
-      const floor2 = reach(b.x);
-      if (floor2 > b.y && floor2 <= down) b.y = floor2;
-    }
-    if (startX === target) {
-      const drift = b.x + Math.sin(b.fly * 1.3) * 12 * real;
-      if (!blocked(s, drift, b.y, hw, b.d.h)) b.x = drift;
-    }
-    if (b.st === 'wind') b.st = 'walk';
   } else if (b.st === 'phase') {
     tex('wind');
     flyTo(s, b, b.x, cruise, 220, dt);

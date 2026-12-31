@@ -1,5 +1,5 @@
 import { audio, sfx } from './audio';
-import { Card, CLAIMED, LEVELS, ORBS, OrbDef, OrbId, PROLOGUE, STATS, StatId, STORY, VICTORY, WORLD_CARDS, WANDS, WandId, WORLDS, worldOf, XP_AT, MAX_LV } from './data';
+import { Card, CLAIMED, FINAL_LEVEL, isBossLevel, isWorldEnd, isWorldStart, LEVELS, ORBS, OrbDef, OrbId, PROLOGUE, STATS, StatId, STORY, VICTORY, WAND_CARD, WORLD_CARDS, WORLD_RANGES, WANDS, WandId, WORLDS, worldOf, XP_AT, MAX_LV } from './data';
 import { Act, input } from './input';
 import { MUSIC_CREDITS } from './credits';
 import { buyStat, defaultPads, fresh, G, load, loadPads, orbUnlocked, PAD_BASE, PAD_NAME, PadId, PadLayout, resetPads, save, savePads, statCost, takeWand, wipe } from './state';
@@ -86,12 +86,14 @@ function map(): void {
   setScreen('map');
   const r = G.run;
   html('#map', '<img class="wash" src="' + ART + '" alt=""><header><button class="icon" id="mback" aria-label="Back to title">' + ICON.left + '</button><h2>Choose a level</h2><button class="icon up" id="mgrim">' + ICON.book + '<span>Upgrades</span><b class="cost">' + ICON.shard + '<i id="mshards">' + r.shards + '</i></b></button></header><div class="worlds">' + WORLDS.map((w, i) => {
-    const shut = r.max < i * 4;
-    return '<section class="world w' + (i + 1) + (shut ? ' shut' : '') + '"><h3>' + w + '</h3><div>' + [0, 1, 2, 3].map((k) => {
-      const n = i * 4 + k;
+    const [a, b] = WORLD_RANGES[i];
+    const shut = r.max < a;
+    const nums = Array.from({ length: b - a + 1 }, (_, k) => a + k);
+    return '<section class="world w' + (i + 1) + (shut ? ' shut' : '') + '"><h3>' + w + '</h3><div>' + nums.map((n) => {
       const lock = n > r.max;
-      const boss = k === 3;
-      return '<button data-level="' + n + '"' + (lock ? ' disabled' : '') + ' class="' + (n === r.level ? 'now ' : '') + (boss ? 'boss ' : '') + (n < r.max || r.won ? 'done' : '') + '" aria-label="Level ' + (n + 1) + ', ' + LEVELS[n].name + (lock ? ', locked' : '') + '">' + (lock ? ICON.lock : n + 1) + (boss ? '<small>' + (n === 23 ? 'King' : 'Boss') + '</small>' : '') + '</button>';
+      const boss = isBossLevel(n);
+      const tag = n === FINAL_LEVEL ? 'King' : n === 23 ? 'Gnome' : n === 46 ? 'Gate' : 'Boss';
+      return '<button data-level="' + n + '"' + (lock ? ' disabled' : '') + ' class="' + (n === r.level ? 'now ' : '') + (boss ? 'boss ' : '') + (n < r.max || r.won ? 'done' : '') + '" aria-label="Level ' + (n + 1) + ', ' + LEVELS[n].name + (lock ? ', locked' : '') + '">' + (lock ? ICON.lock : n + 1) + (boss ? '<small>' + tag + '</small>' : '') + '</button>';
     }).join('') + '</div></section>';
   }).join('') + '</div>');
   $('#mback').onclick = () => { sfx('click'); save(); title(); };
@@ -113,12 +115,13 @@ function card(c: Card, go: () => void, extra = '', grim = false, cancel = false)
 function levelCard(i: number, world = true): void {
   G.run.level = i;
   save();
-  if (world && i % 4 === 0) {
+  if (world && isWorldStart(i)) {
     card(WORLD_CARDS[worldOf(i)], () => levelCard(i, false));
     return;
   }
-  const boss = i % 4 === 3;
-  const kicker = WORLDS[worldOf(i)] + ', level ' + (i + 1) + (i === 23 ? ': main boss' : boss ? ': mini-boss' : '');
+  const boss = isBossLevel(i);
+  const role = i === FINAL_LEVEL ? ': final boss' : i === 23 ? ': main boss' : i === 46 ? ': gate boss' : boss ? ': mini-boss' : '';
+  const kicker = WORLDS[worldOf(i)] + ', level ' + (i + 1) + role;
   card({ kicker, title: LEVELS[i].name, text: [STORY[i][0]], go: STORY[i][1] }, () => enter(i), '', G.run.shards > 0 || i > 0);
 }
 /** Building a level's art takes a moment on a phone, so say so first. */
@@ -142,13 +145,16 @@ function drawGrimoire(): void {
     const poor = !own && r.shards < w.cost;
     return '<button class="spell' + (eq ? ' eq' : '') + (poor ? ' poor' : '') + '" data-wand="' + w.id + '" aria-pressed="' + eq + '"><i class="rune ' + w.id + '">' + ICON.wand + '</i><span><b>' + w.name + '</b><small>' + w.note + '</small></span><em>' + (eq ? 'Equipped' : own ? 'Equip' : ICON.shard + w.cost) + '</em></button>';
   }).join('');
-  const stats = STATS.map((s) => {
+  const stats = STATS.filter((s) => r.hasWand || !s.wand).map((s) => {
     const n = r.stats[s.id];
     const full = n >= s.max;
     const c = statCost(s.id);
     return '<button class="spell' + (full || r.shards < c ? ' poor' : '') + '" data-stat="' + s.id + '"><span><b>' + s.name + '</b><small>' + s.note + '</small><u>' + Array.from({ length: s.max }, (_, i) => '<i class="' + (i < n ? 'on' : '') + '"></i>').join('') + '</u></span><em>' + (full ? 'Maxed' : ICON.shard + c) + '</em></button>';
   }).join('');
-  html('#grimoire', '<div class="book"><header><h2>Grimoire</h2><span class="purse">' + ICON.shard + '<b>' + r.shards + '</b></span><button class="icon" id="gclose" aria-label="Close upgrades"><svg viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></button></header><div class="scroll"><section><h3>Wand powers</h3>' + wands + '</section><section><h3>Dark gifts</h3>' + stats + '</section></div></div>');
+  const wandSection = r.hasWand
+    ? '<section><h3>Wand powers</h3>' + wands + '</section>'
+    : '<section class="wand-locked"><h3>Wand powers</h3><p class="locknote">Defeat Queen Nightbloom in the Deadly Fairy Forest (World 4) to claim the Wand of Stone from her chest.</p></section>';
+  html('#grimoire', '<div class="book"><header><h2>Grimoire</h2><span class="purse">' + ICON.shard + '<b>' + r.shards + '</b></span><button class="icon" id="gclose" aria-label="Close upgrades"><svg viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></button></header><div class="scroll">' + wandSection + '<section><h3>Dark gifts</h3>' + stats + '</section></div></div>');
   $('#grimoire .scroll').scrollTop = top;
   $('#gclose').onclick = closeGrimoire;
   document.querySelectorAll<HTMLElement>('[data-wand]').forEach((e) => { e.onclick = () => { const q = takeWand(e.dataset.wand as WandId); sfx(q === 'no' ? 'deny' : q === 'bought' ? 'upgrade' : 'click'); after(q !== 'no', e); }; });
@@ -287,7 +293,7 @@ export const ui = {
   init(h: typeof hooks): void {
     hooks = h;
     html('#hud', '<div class="vitals"><div class="lv"><b id="lv">1</b><small>level</small></div><div class="bars"><div class="bar hp"><i id="hp"></i><span id="hpt"></span></div><div class="bar xp"><i id="xp"></i></div><div class="purse">' + ICON.shard + '<b id="shards">0</b></div></div></div><div class="tools"><button class="icon up" id="bUp" aria-label="Upgrades">' + ICON.book + '<span>Upgrades</span></button><button class="icon mute" id="bMute" aria-label="Mute sound">' + ICON.sound + '</button><button class="icon" id="bPause" aria-label="Pause">' + ICON.pause + '</button></div><div class="orbs">' + ORBS.map((o, i) => '<button class="orb ' + o.id + '" data-orb="' + o.id + '" aria-label="' + o.name + '"><i></i><b>' + (i + 1) + '</b></button>').join('') + '</div><div id="bossbar" hidden><p><b id="bname"></b><span id="bph"></span></p><div class="bar"><i id="bhp"></i><span id="bcuts"></span></div></div><div id="prog"><i></i></div>');
-    html('#pads', '<div class="btn left" data-pad="left" data-act="left">' + ICON.left + '</div><div class="btn right" data-pad="right" data-act="right">' + ICON.right + '</div><div class="btn wand" data-pad="wand" data-act="wand">' + ICON.wand + '<span>Wand</span></div><div class="btn jump" data-pad="jump" data-act="jump">' + ICON.jump + '<span>Jump</span></div><div class="btn fire" data-pad="fire" data-act="fire">' + ICON.fire + '<span>Fire</span></div>');
+    html('#pads', '<div class="btn left" data-pad="left" data-act="left">' + ICON.left + '</div><div class="btn right" data-pad="right" data-act="right">' + ICON.right + '</div><div class="btn wand" data-pad="wand" data-act="wand">' + ICON.wand + '<span>Wand</span><b id="wandCdTxt"></b></div><div class="btn jump" data-pad="jump" data-act="jump">' + ICON.jump + '<span>Jump</span></div><div class="btn fire" data-pad="fire" data-act="fire">' + ICON.fire + '<span>Fire</span></div>');
     padsLayout = loadPads();
     applyPads(padsLayout);
     $('#bUp').onclick = openUpgrades;
@@ -392,7 +398,7 @@ export const ui = {
     title();
   },
 
-  hud(s: { hp: number; max: number; wand: number; orb: number; prog: number }): void {
+  hud(s: { hp: number; max: number; wand: number; wandSec?: number; orb: number; prog: number }): void {
     const set = (k: string, v: string | number, f: () => void): void => { if (cache[k] !== v) { cache[k] = v; f(); } };
     const r = G.run;
     const hp = Math.max(0, Math.ceil(s.hp));
@@ -404,6 +410,8 @@ export const ui = {
     set('sh', r.shards, () => { $('#shards').textContent = String(r.shards); });
     set('orb', r.orb + r.lv, () => document.querySelectorAll<HTMLElement>('[data-orb]').forEach((e) => { const id = e.dataset.orb as OrbId; e.classList.toggle('sel', id === r.orb); e.classList.toggle('lock', !orbUnlocked(id)); }));
     set('wand', Math.round(s.wand * 40), () => { const e = $('.btn.wand'); e.style.setProperty('--cd', String(s.wand)); e.classList.toggle('ready', s.wand <= 0); });
+    const ws = s.wandSec ?? 0;
+    set('wandsec', ws > 0.05 ? Math.ceil(ws) : 0, () => { const e = $('#wandCdTxt'); if (e) e.textContent = ws > 0.05 ? Math.ceil(ws) + 's' : ''; });
     set('orbc', r.orb, () => { const e = $('.btn.fire'); e.dataset.kind = r.orb; });
     set('prog', Math.round(s.prog * 200), () => { $('#prog').hidden = s.prog < 0; $('#prog i').style.left = Math.min(100, Math.max(0, s.prog * 100)) + '%'; });
     const can = WANDS.some((w) => !r.owned.includes(w.id) && r.shards >= w.cost) || STATS.some((q) => r.stats[q.id] < q.max && r.shards >= statCost(q.id));
@@ -442,8 +450,8 @@ export const ui = {
     seen.add(k);
     const m = {
       shatter: ['Turned to stone', 'Hit statues with fire for triple damage and extra shards'],
-      shield: ['Shields stop fire', 'Petrify them first, or strike from behind'],
-      upgrade: ['Shards to spend', 'Open Upgrades to learn a new wand power'],
+      shield: ['Shields stop fire', G.run.hasWand ? 'Petrify them first, or strike from behind' : 'Jump over them and strike from behind'],
+      upgrade: ['Shards to spend', G.run.hasWand ? 'Open Upgrades to empower your wand and orbs' : 'Open Upgrades to strengthen your fire orbs and heart'],
     }[k];
     window.setTimeout(() => screen === 'play' && ui.toast(m[0], m[1], 3600), 500);
   },
@@ -453,15 +461,23 @@ export const ui = {
     cache = {};
     $('#bossbar').hidden = true;
     setScreen('play');
+    document.body.classList.toggle('no-wand', !G.run.hasWand);
     if (cp) ui.toast('Risen again', 'Back at the last rune stone');
-    else if (i === 0) ui.toast('Hold Fire to throw orbs', 'Your wand turns gnomes to stone. Tap Jump again in the air to double jump.', 5200);
-    else if (i % 4 !== 3) ui.toast(LEVELS[i].name, LEVELS[i].place);
+    else if (i === 0) ui.toast('Hold Fire to throw orbs', 'Tap Jump again in the air to double jump. Open chests for Soul Shards.', 5200);
+    else if (!isBossLevel(i)) ui.toast(LEVELS[i].name, LEVELS[i].place);
+  },
+  wandClaimed(i: number): void {
+    G.run.hasWand = true;
+    save();
+    document.body.classList.remove('no-wand');
+    card(WAND_CARD, () => ui.levelDone(i));
   },
   levelDone(i: number): void {
-    G.run.level = Math.min(23, i + 1);
+    G.run.level = Math.min(FINAL_LEVEL, i + 1);
     G.run.max = Math.max(G.run.max, G.run.level);
     save();
-    if (i % 4 === 3 && i < 23) card(CLAIMED[worldOf(i)], () => levelCard(G.run.level));
+    const w = worldOf(i);
+    if (isWorldEnd(i) && i < FINAL_LEVEL && CLAIMED[w]) card(CLAIMED[w], () => levelCard(G.run.level));
     else levelCard(G.run.level);
   },
   defeat(): void {

@@ -1,4 +1,5 @@
 import type Phaser from 'phaser';
+import { levelInWorld, worldOf } from '../data';
 import { buildWorld, buildWorldProps, crystals } from './worlds';
 import { blob, C, glow, LAYER_W, line, mix, mk, oval, P, PAD, WORLD_H, poly, rgba, Rng, rng, TAU, vgrad } from './util';
 
@@ -53,11 +54,51 @@ const LOOKS: { base: Look; stone?: boolean; days: (Partial<Look> & { moonX: numb
     { moonX: 0.25, skyTop: '#141838', skyLow: '#6a5a9a', mist: '#7a6a9a', far: '#564a72', mid: '#30283f', near: '#120e1a', spore: 0xffe0a0 },
     { moonX: 0.5, skyTop: '#1a0f0a', skyLow: '#5a3a24', mist: '#9a6a40', far: '#5e4028', mid: '#3a2618', near: '#170e08', spore: 0xffd890 },
     { moonX: 0.5, skyTop: '#1a0a0c', skyLow: '#6a2a2a', mist: '#a85a3a', far: '#6a3828', mid: '#3e2018', near: '#180a08', spore: 0xff9a4a }] },
+  // World 7: Troll Lands (rain-swept craggy moors, bone totems, slate twilight)
+  { base: { skyTop: '#0b141a', skyLow: '#3a5562', moon: '#d6e8dc', mist: '#53717c', far: '#2c414a', mid: '#1a2930', near: '#0c1518', soil: '#2f322c', moss: '#5d7a42', spore: 0x9ad8b8, accent: '#80e0a8' }, stone: true, days: [
+    { moonX: 0.35 },
+    { moonX: 0.65, skyLow: '#44584c', mist: '#5f7664', far: '#33453a', mid: '#1c2821', moss: '#6e8c3e' },
+    { moonX: 0.5, skyTop: '#101420', skyLow: '#4a526c', mist: '#646e88', far: '#394158', mid: '#202636', spore: 0xc0d8ff },
+    { moonX: 0.28, skyLow: '#2d4c58', mist: '#486a76', far: '#243c44', mid: '#14242a', moss: '#4f7a52' },
+    { moonX: 0.55, skyTop: '#120f18', skyLow: '#5c4654', moon: '#ffd8c4', mist: '#765c68', far: '#453540', mid: '#261c24', spore: 0xffb88a, accent: '#ff9a6a' },
+  ] },
+  // World 8: Orc Wastes (scorched ash plains, iron spikes, volcanic orange/crimson sky)
+  { base: { skyTop: '#160908', skyLow: '#7c341c', moon: '#ffd09a', mist: '#9a4a2a', far: '#522418', mid: '#2e140e', near: '#150907', soil: '#36241d', moss: '#6a4a2a', spore: 0xff9a4a, accent: '#ff6a2a' }, stone: true, days: [
+    { moonX: 0.7 },
+    { moonX: 0.3, skyLow: '#8e401e', mist: '#b05a2e', far: '#622c18', mid: '#38180e', spore: 0xffb860 },
+    { moonX: 0.5, skyTop: '#1c0c0a', skyLow: '#662824', mist: '#823834', far: '#481c1a', mid: '#281010', soil: '#30201f' },
+    { moonX: 0.4, skyLow: '#9c4c24', mist: '#ba6834', far: '#6a361c', mid: '#3c1e10', accent: '#ff8a3a' },
+    { moonX: 0.55, skyTop: '#1e0608', skyLow: '#a8281c', moon: '#ffe0a0', mist: '#c4422a', far: '#701c16', mid: '#3c0e0c', spore: 0xffc86a },
+  ] },
+  // World 9: Elven Woods (silver-barked oaks, golden lanterns, emerald & moonlight)
+  { base: { skyTop: '#081a1c', skyLow: '#3a7a6e', moon: '#fff4d4', mist: '#6cb0a0', far: '#2c5a54', mid: '#183836', near: '#0b1e1e', soil: '#3a3c34', moss: '#589c62', spore: 0xffe89a, accent: '#ffd870' }, days: [
+    { moonX: 0.3 },
+    { moonX: 0.72, skyTop: '#0c1c2a', skyLow: '#4a7a9a', mist: '#7ab0c8', far: '#365872', mid: '#1e3448', spore: 0xd8f0ff, accent: '#9ae0ff' },
+    { moonX: 0.5, skyTop: '#142018', skyLow: '#648a54', mist: '#96ba7c', far: '#48663e', mid: '#283c24', moss: '#78b454' },
+    { moonX: 0.38, skyTop: '#1a1228', skyLow: '#6a588e', mist: '#9882ba', far: '#4c3e6c', mid: '#2a2040', spore: 0xffe0b8, accent: '#ffd08a' },
+    { moonX: 0.5, skyTop: '#181422', skyLow: '#886a52', moon: '#fff2c4', mist: '#b8946e', far: '#68503e', mid: '#382a22', spore: 0xffe88a },
+  ] },
+  // World 10: Dwarven Halls (carved granite mountains, amber runes, magma glow)
+  { base: { skyTop: '#0d0c12', skyLow: '#4c3228', moon: '#ffd89a', mist: '#784830', far: '#3c2a26', mid: '#241a18', near: '#110c0c', soil: '#3e3838', moss: '#c87a30', spore: 0xffa84a, accent: '#ffb84a' }, stone: true, days: [
+    { moonX: 0.45 },
+    { moonX: 0.6, skyLow: '#5e3422', mist: '#944a2a', far: '#48281c', mid: '#2c1812', spore: 0xffc060 },
+    { moonX: 0.3, skyTop: '#0c1018', skyLow: '#344056', mist: '#52627c', far: '#283244', mid: '#161c28', soil: '#363c48', moss: '#6aa4c8', spore: 0x9ad0ff, accent: '#7ac0ff' },
+    { moonX: 0.55, skyLow: '#6e361c', mist: '#aa5226', far: '#522a18', mid: '#30180e', spore: 0xff9a3a },
+    { moonX: 0.5, skyTop: '#160a08', skyLow: '#8c3a18', moon: '#ffe4a0', mist: '#c45824', far: '#5e2814', mid: '#36140c', spore: 0xffd06a },
+  ] },
+  // World 11: Castle Kingdom of Man (grand stone citadel, royal crimson & gold)
+  { base: { skyTop: '#161a32', skyLow: '#846276', moon: '#fff0d0', mist: '#a88490', far: '#5a485e', mid: '#322838', near: '#14101a', soil: '#4c484a', moss: '#7c8a48', spore: 0xffe49a, accent: '#ffd060' }, stone: true, days: [
+    { moonX: 0.7 },
+    { moonX: 0.3, skyTop: '#1c2440', skyLow: '#c08460', mist: '#d6a480', far: '#7a5c54', mid: '#463434', near: '#1c1416' },
+    { moonX: 0.5, skyTop: '#1a1224', skyLow: '#7a3c48', mist: '#9e545c', far: '#582c36', mid: '#321820', near: '#140a0e', spore: 0xffb880 },
+    { moonX: 0.4, skyTop: '#14101a', skyLow: '#684a34', mist: '#9a724e', far: '#583e2c', mid: '#34241a', near: '#160e0a', spore: 0xffe09a },
+    { moonX: 0.5, skyTop: '#1c0e14', skyLow: '#8a3a30', moon: '#ffeaac', mist: '#bc6446', far: '#683028', mid: '#3c1a16', near: '#180a08', spore: 0xffd870 },
+  ] },
 ];
 export function themeFor(lv: number): Theme {
-  const world = Math.floor(lv / 4);
+  const world = worldOf(lv);
   const L = LOOKS[world];
-  return { ...L.base, ...L.days[lv % 4], world, stone: !!L.stone, castle: 0 };
+  return { ...L.base, ...L.days[levelInWorld(lv)], world, stone: !!L.stone, castle: 0 };
 }
 
 

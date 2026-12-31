@@ -40,7 +40,7 @@ const ok = (name, v, extra = '') => { console.log((v ? 'PASS ' : 'FAIL ') + name
   await p.click('#tCredits');
   await p.waitForFunction(() => document.body.dataset.screen === 'credits');
   const cred = await p.evaluate(() => ({ items: document.querySelectorAll('#credits .clist li').length, links: [...document.querySelectorAll('#credits a')].length, text: document.querySelector('#credits').textContent }));
-  ok('credits screen lists all 11 tracks with links', cred.items === 11 && cred.links === 22 && cred.text.includes('Kevin MacLeod (incompetech.com)') && cred.text.includes('CC0'), JSON.stringify({ items: cred.items, links: cred.links }));
+  ok('credits screen lists all 17 tracks with links', cred.items === 17 && cred.links === 34 && cred.text.includes('Kevin MacLeod (incompetech.com)') && cred.text.includes('CC0'), JSON.stringify({ items: cred.items, links: cred.links }));
   await p.screenshot({ path: out('credits.png') });
   await p.click('#cclose');
   await p.waitForFunction(() => document.body.dataset.screen === 'title');
@@ -50,7 +50,7 @@ const ok = (name, v, extra = '') => { console.log((v ? 'PASS ' : 'FAIL ') + name
     await p.evaluate((l) => { document.body.dataset.screen = 'play'; __dg.play().cp = -1; __dg.game.scene.start('play', { level: l }); }, level);
     await p.waitForFunction((l) => __dg.play().level === l && __dg.play().clock > 0.05, level, { timeout: 60000 });
   };
-  const cases = [[0, 'forest'], [4, 'caves'], [8, 'swamps'], [12, 'fairy'], [16, 'village'], [20, 'castle'], [3, 'miniboss'], [7, 'miniboss'], [23, 'king']];
+  const cases = [[0, 'forest'], [4, 'caves'], [8, 'swamps'], [12, 'fairy'], [16, 'village'], [20, 'castle'], [24, 'trolls'], [29, 'orcs'], [34, 'elves'], [39, 'dwarves'], [44, 'mancastle'], [3, 'miniboss'], [28, 'miniboss'], [46, 'miniboss'], [23, 'king'], [48, 'manking']];
   for (const [level, track] of cases) {
     await startLevel(level);
     ok('level ' + (level + 1) + ' plays recorded ' + track, await waitTrack(track), JSON.stringify(await state()));
@@ -84,7 +84,7 @@ const ok = (name, v, extra = '') => { console.log((v ? 'PASS ' : 'FAIL ') + name
   console.log('music responses: ' + [...new Set(musicResponses)].join(', '));
   ok('no console errors', errs.length === 0, errs.join(' | ').slice(0, 500));
   await b.close();
-  if (srv) process.kill(-srv.pid);
+  
   console.log(bad ? bad + ' FAILED' : 'ALL PASSED');
   process.exit(bad ? 1 : 0);
-})().catch((e) => { console.error(e); if (srv) try { process.kill(-srv.pid); } catch {} process.exit(1); });
+})().catch((e) => { console.error(e); process.exit(1); });

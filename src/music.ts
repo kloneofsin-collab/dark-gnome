@@ -1,6 +1,6 @@
 /** Procedural score for Dark Gnome. Kept as a fallback when a recorded music file cannot be loaded. */
 
-export type TrackId = 'title' | 'forest' | 'caves' | 'swamps' | 'fairy' | 'village' | 'castle' | 'miniboss' | 'king' | 'victory' | 'defeat';
+export type TrackId = 'title' | 'forest' | 'caves' | 'swamps' | 'fairy' | 'village' | 'castle' | 'trolls' | 'orcs' | 'elves' | 'dwarves' | 'mancastle' | 'miniboss' | 'king' | 'manking' | 'victory' | 'defeat';
 
 interface Track {
   bpm: number;
@@ -121,6 +121,66 @@ const TRACKS: Record<TrackId, Track> = {
       m('69 . . . 65 . . . 62 . . . - . . .'),
       m('65 . . . 69 . . . 72 . . . 69 . . .'),
       m('68 . . . 64 . . . 59 . . . 56 . . .'),
+    ],
+  },
+  trolls: {
+    bpm: 96, bars: 4, loop: true, gain: 0.85, lead: 'sawtooth', pad: 'triangle', bass: 'march', drums: 'march',
+    chords: [[38, 41, 45], [36, 40, 43], [34, 38, 41], [33, 37, 40]],
+    melody: [
+      m('50 . . 53 . 50 . 57 . . 53 . 50 . . .'),
+      m('48 . . 52 . 48 . 55 . . 52 . 48 . . .'),
+      m('46 . . 50 . 53 . 50 . . 46 . 45 . . .'),
+      m('45 . . 49 . 52 . 57 . . 52 . 49 . . .'),
+    ],
+  },
+  orcs: {
+    bpm: 126, bars: 4, loop: true, gain: 0.9, lead: 'sawtooth', pad: 'sawtooth', bass: 'pulse', drums: 'drive',
+    chords: [[40, 43, 47], [40, 43, 47], [38, 41, 45], [39, 42, 46]],
+    melody: [
+      m('64 . 64 67 . 64 . 62 64 . . 59 . 62 . 64'),
+      m('64 . 67 . 71 . 67 . 64 . 62 . 59 . . .'),
+      m('62 . 62 65 . 62 . 60 62 . . 57 . 60 . 62'),
+      m('63 . 66 . 70 . 66 . 63 . 59 . 58 . . .'),
+    ],
+  },
+  elves: {
+    bpm: 102, bars: 4, loop: true, gain: 0.8, lead: 'triangle', pad: 'sine', bass: 'walk', drums: 'soft', sparkle: true,
+    chords: [[52, 55, 59], [48, 52, 55], [50, 54, 57], [47, 51, 54]],
+    melody: [
+      m('76 . 79 . 83 . 79 . 76 . 74 . 71 . . .'),
+      m('72 . 76 . 79 . 76 . 72 . 71 . 67 . . .'),
+      m('74 . 78 . 81 . 78 . 74 . 71 . 69 . . .'),
+      m('71 . 75 . 78 . 75 . 71 . . . - . . .'),
+    ],
+  },
+  dwarves: {
+    bpm: 112, bars: 4, loop: true, gain: 0.88, lead: 'triangle', pad: 'sawtooth', bass: 'march', drums: 'march',
+    chords: [[41, 45, 48], [39, 43, 46], [36, 40, 43], [36, 39, 43]],
+    melody: [
+      m('65 . . 65 69 . 65 . 72 . . 69 . 65 . .'),
+      m('63 . . 63 67 . 63 . 70 . . 67 . 63 . .'),
+      m('60 . . 64 67 . 72 . 67 . . 64 . 60 . .'),
+      m('60 . . 63 67 . 70 . 67 . . 63 . 60 . .'),
+    ],
+  },
+  mancastle: {
+    bpm: 116, bars: 4, loop: true, gain: 0.88, lead: 'sawtooth', pad: 'triangle', bass: 'march', drums: 'epic',
+    chords: [[45, 48, 52], [43, 47, 50], [41, 45, 48], [40, 44, 47]],
+    melody: [
+      m('69 . . 72 . 76 . 72 . 69 . . 64 . . .'),
+      m('67 . . 71 . 74 . 71 . 67 . . 62 . . .'),
+      m('65 . . 69 . 72 . 69 . 65 . . 60 . . .'),
+      m('64 . . 68 . 71 . 76 . 71 . . 68 . . .'),
+    ],
+  },
+  manking: {
+    bpm: 128, bars: 4, loop: true, gain: 0.96, lead: 'sawtooth', pad: 'sawtooth', bass: 'march', drums: 'epic',
+    chords: [[40, 43, 47], [36, 40, 43], [38, 41, 45], [35, 39, 42]],
+    melody: [
+      m('64 . . 67 . 71 . 76 . . 74 . 71 . 67 .'),
+      m('60 . . 64 . 67 . 72 . . 71 . 67 . 64 .'),
+      m('62 . . 65 . 69 . 74 . . 72 . 69 . 65 .'),
+      m('63 . . 66 . 71 . 75 . . 71 . 66 . 63 .'),
     ],
   },
   miniboss: {

@@ -452,6 +452,23 @@ export const FOLK: Record<string, Folk> = {
   canopy: { scale: 0.86, broad: 0.96, robe: '#4a6a2c', robe2: '#66883c', trim: '#e8c860', cloak: '#35501f', hat: 'hood', hatC: '#5a7d30', skin: '#e0ac86', beard: '#d8b878', beardLen: 24, eye: '#241a12', near: 'bow' },
   oakshield: { scale: 1.95, broad: 1.4, robe: '#2c4a7a', robe2: '#3c62a0', trim: '#ffd870', cloak: '#27406a', hat: 'helm', hatC: '#e8c04a', skin: '#d89a74', beard: '#e0d0a8', beardLen: 34, eye: '#241a12', near: 'mace', shield: true, armor: '#a0885a' },
   king: { scale: 2.1, broad: 1.4, robe: '#5a1f6a', robe2: '#7a2c8c', trim: '#ffe28a', cloak: '#9a1f34', hat: 'king', hatC: '#a81f3a', skin: '#dba27c', beard: '#f0ead8', beardLen: 44, eye: '#ffe08a', near: 'hammer', armor: '#d0a84a', ermine: true },
+  // Campaign 2 humanoid enemies & bosses
+  oraider: { scale: 0.96, broad: 1.24, robe: '#4a241c', robe2: '#683024', trim: '#c87038', hat: 'helm', hatC: '#3a221c', skin: '#6a8244', beard: '#2a221c', beardLen: 12, eye: '#ff7a3a', near: 'mace', armor: '#584c48' },
+  oshaman: { scale: 0.94, broad: 1.04, robe: '#3e1e22', robe2: '#5c2a2e', trim: '#e8b85a', cloak: '#2a1416', hat: 'hood', hatC: '#58241e', skin: '#647c40', beard: '#c8c0a8', beardLen: 26, eye: '#ffb04a', near: 'staff' },
+  eranger: { scale: 0.92, broad: 0.88, robe: '#265c4a', robe2: '#387e66', trim: '#f0d878', cloak: '#1c4438', hat: 'hood', hatC: '#2f6c56', skin: '#eed4be', beard: '#f0e8c8', beardLen: 6, eye: '#9affd8', near: 'bow' },
+  eblade: { scale: 0.94, broad: 0.9, robe: '#344c6e', robe2: '#4c6c98', trim: '#f4e08a', cloak: '#22344e', hat: 'helm', hatC: '#cfd8e0', skin: '#f0d8c2', beard: '#eef2f6', beardLen: 6, eye: '#a8e8ff', near: 'spear', armor: '#cbd6e0' },
+  dguard: { scale: 0.94, broad: 1.32, robe: '#46342c', robe2: '#60483c', trim: '#e8a848', hat: 'helm', hatC: '#7e7874', skin: '#d89c78', beard: '#b85a2a', beardLen: 36, eye: '#ffe08a', near: 'mace', shield: true, armor: '#7c7878' },
+  dsmith: { scale: 1.02, broad: 1.36, robe: '#5a2c1c', robe2: '#7a3c24', trim: '#ffc058', hat: 'helm', hatC: '#6a5c54', skin: '#d49670', beard: '#d87a30', beardLen: 38, eye: '#ffb84a', near: 'hammer', armor: '#6c6260' },
+  dbomb: { scale: 0.86, broad: 1.18, robe: '#4a382c', robe2: '#684e3c', trim: '#ff9a4a', hat: 'cap', hatC: '#68422c', skin: '#d69a74', beard: '#c8b8a0', beardLen: 30, eye: '#ffd080', near: 'lantern' },
+  mfoot: { scale: 0.96, broad: 1.06, robe: '#7a2630', robe2: '#9a3440', trim: '#e8c860', cloak: '#521a22', hat: 'helm', hatC: '#98a2ac', skin: '#e4b490', beard: '#6a4830', beardLen: 14, eye: '#241a12', near: 'spear', armor: '#96a0aa' },
+  mknight: { scale: 1.02, broad: 1.24, robe: '#283c68', robe2: '#3a548e', trim: '#f0cc60', cloak: '#7c1f2e', hat: 'helm', hatC: '#b0bac4', skin: '#e0b08c', beard: '#583e2a', beardLen: 12, eye: '#241a12', near: 'mace', shield: true, armor: '#b2bcc6' },
+  mcross: { scale: 0.94, broad: 0.98, robe: '#5e2c32', robe2: '#7e3c44', trim: '#e0be5a', hat: 'helm', hatC: '#808a94', skin: '#e4b490', beard: '#7c5838', beardLen: 14, eye: '#241a12', near: 'bow', armor: '#848e98' },
+  mcleric: { scale: 0.96, broad: 0.98, robe: '#4a3468', robe2: '#64488c', trim: '#ffe078', cloak: '#7a2234', hat: 'hood', hatC: '#5a3e7c', skin: '#e6b896', beard: '#ece8dc', beardLen: 30, eye: '#ffe898', near: 'staff' },
+  orcboss: { scale: 2.02, broad: 1.5, robe: '#3c1814', robe2: '#5c241c', trim: '#ff9a4a', cloak: '#6c1814', hat: 'grand', hatC: '#4a2a24', skin: '#5c763a', beard: '#241c18', beardLen: 18, eye: '#ff7030', near: 'hammer', armor: '#5a4e4a' },
+  elfboss: { scale: 1.94, broad: 1.08, robe: '#1f5446', robe2: '#2e7662', trim: '#ffe88a', cloak: '#183e36', hat: 'grand', hatC: '#e2ece8', skin: '#f2dac4', beard: '#f4f0dc', beardLen: 10, eye: '#a8fff0', near: 'spear', armor: '#d4e0e4' },
+  dwarfboss: { scale: 1.92, broad: 1.62, robe: '#522618', robe2: '#763620', trim: '#ffd058', cloak: '#6e2418', hat: 'grand', hatC: '#8e847e', skin: '#d89872', beard: '#e07a2a', beardLen: 46, eye: '#ffc858', near: 'hammer', armor: '#8a8280' },
+  gateboss: { scale: 1.98, broad: 1.44, robe: '#263864', robe2: '#38528e', trim: '#f4d060', cloak: '#8c1e2e', hat: 'grand', hatC: '#bcc6d0', skin: '#e0b08c', beard: '#7a5838', beardLen: 22, eye: '#ffe89a', near: 'mace', shield: true, armor: '#bcc6d0' },
+  manking: { scale: 2.15, broad: 1.46, robe: '#7c1a2a', robe2: '#a42438', trim: '#ffe88a', cloak: '#22305a', hat: 'king', hatC: '#c42438', skin: '#e8bc98', beard: '#d8ccb4', beardLen: 36, eye: '#ffe898', near: 'hammer', armor: '#e0be58', ermine: true },
 };
 
 /** Painterly pass: moonlit gradient, brush grain, then a thin rim light behind the figure. */
@@ -606,7 +623,7 @@ export function buildFoe(scene: Phaser.Scene, type: string): void {
   f.push(['hit', { ph: 0.25, mv: 0.9, a1: HIT[n][0], w1: HIT[n][1], a2: -0.2, lean: 0.12 }]);
   const d: Draw = (x, p, k) => folk(x, o, p, k);
   if (o.scale > 1.5) {
-    const h = type === 'king' ? 370 : 330;
+    const h = type === 'king' || type === 'manking' ? 370 : 330;
     sheet(scene, type, 400, h, 190, h - 30, f, d, '#ffd9a0');
     sheet(scene, type + 'Rage', 400, h, 190, h - 30, f, d, '#ff8a5a', 9);
   } else sheet(scene, type, 150, 132, 66, 122, f, d, '#e8cf9c');

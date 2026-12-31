@@ -127,7 +127,7 @@ function hiss(f0: number, f1: number, dur: number, vol: number, q = 0.8, at = 0,
   s.stop(t + dur + 0.02);
 }
 
-export type Sfx = 'ember' | 'hellfire' | 'seeker' | 'nova' | 'boom' | 'wand' | 'petrify' | 'shatter' | 'hit' | 'block' | 'hurt' | 'jump' | 'shard' | 'level' | 'upgrade' | 'deny' | 'click' | 'roar' | 'slam' | 'bossHit' | 'die' | 'checkpoint' | 'heal' | 'win' | 'warn' | 'gate';
+export type Sfx = 'ember' | 'hellfire' | 'seeker' | 'nova' | 'boom' | 'wand' | 'petrify' | 'shatter' | 'shatterBoom' | 'hit' | 'block' | 'hurt' | 'jump' | 'shard' | 'level' | 'upgrade' | 'deny' | 'click' | 'roar' | 'slam' | 'bossHit' | 'die' | 'checkpoint' | 'heal' | 'win' | 'warn' | 'gate';
 const last: Partial<Record<Sfx, number>> = {};
 
 export function sfx(n: Sfx): void {
@@ -143,6 +143,13 @@ export function sfx(n: Sfx): void {
     case 'boom': tone(120, 28, 0.55, 'sine', 0.6); hiss(1400, 90, 0.5, 0.6, 0.5, 0, 'lowpass'); break;
     case 'wand': tone(320, 1250, 0.22, 'triangle', 0.16); tone(640, 1900, 0.2, 'sine', 0.08, 0.03); break;
     case 'petrify': for (let i = 0; i < 5; i++) hiss(2600 - i * 380, 800, 0.05, 0.42, 3, i * 0.042); tone(210, 65, 0.36, 'square', 0.08); break;
+    case 'shatterBoom':
+      tone(95, 24, 0.65, 'sine', 0.72);
+      tone(150, 36, 0.5, 'triangle', 0.35);
+      hiss(1800, 90, 0.55, 0.7, 0.5, 0, 'lowpass');
+      hiss(4200, 650, 0.38, 0.62, 0.7);
+      for (let i = 0; i < 6; i++) tone(720 + Math.random() * 1400, 320, 0.12, 'square', 0.05, i * 0.035);
+      break;
     case 'shatter': hiss(4200, 700, 0.34, 0.6, 0.7); for (let i = 0; i < 5; i++) tone(900 + Math.random() * 1500, 420, 0.1, 'square', 0.045, i * 0.04); tone(130, 40, 0.24, 'sine', 0.36); break;
     case 'hit': hiss(1100, 260, 0.09, 0.34); tone(210, 90, 0.08, 'square', 0.07); break;
     case 'block': tone(1250, 1050, 0.14, 'square', 0.06); tone(1870, 1700, 0.17, 'triangle', 0.1); break;
@@ -165,7 +172,7 @@ export function sfx(n: Sfx): void {
   }
 }
 
-const WORLD_TRACKS: TrackId[] = ['forest', 'caves', 'swamps', 'fairy', 'village', 'castle'];
+const WORLD_TRACKS: TrackId[] = ['forest', 'caves', 'swamps', 'fairy', 'village', 'castle', 'trolls', 'orcs', 'elves', 'dwarves', 'mancastle'];
 
 function cue(id: TrackId): void {
   pending = id;
@@ -184,8 +191,8 @@ function cue(id: TrackId): void {
 export const audio = {
   scene(id: TrackId): void { cue(id); },
   level(level: number, boss: boolean): void {
-    const w = Math.floor(level / 4);
-    if (boss) cue(level >= 23 ? 'king' : 'miniboss');
+    const w = level < 24 ? Math.floor(level / 4) : 6 + Math.floor((level - 24) / 5);
+    if (boss) cue(level === 48 ? 'manking' : level === 23 ? 'king' : 'miniboss');
     else cue(WORLD_TRACKS[w] ?? 'forest');
   },
   get track(): TrackId | null { return files ? wanted : pending; },

@@ -476,8 +476,202 @@ function castle(scene: Phaser.Scene, T: Theme, lv: number): void {
   put(scene, 'layer2', e.c);
 }
 
+
+function trolls(scene: Phaser.Scene, T: Theme, lv: number): void {
+  const r = rng(lv * 41 + 7);
+  const f = mk(W, WORLD_H, 0.7);
+  // distant craggy mountain peaks & rain-swept silhouettes
+  for (let i = 0; i < 8; i++) wrap(f.x, W, ((i + r() * 0.5) / 8) * W, 240, i + 11, (q) => {
+    const h = 240 + q() * 240;
+    const wd = 150 + q() * 110;
+    poly(f.x, [[-wd, BASE + 40], [-wd * 0.55, BASE - h * 0.65], [-wd * 0.1, BASE - h], [wd * 0.35, BASE - h * 0.7], [wd, BASE + 40]], mix(T.far, T.mist, 0.28 + q() * 0.3));
+  });
+  mistFade(f.x, W, 420, 860, T.mist, 0.75);
+  put(scene, 'layer0', f.c);
+  const m = mk(W, WORLD_H, 1);
+  // mossy monoliths, stone arches, bone totems
+  for (let i = 0; i < 6; i++) wrap(m.x, W, ((i + 0.3 + r() * 0.4) / 6) * W, 220, i + 90 + lv, (q) => {
+    const h = 260 + q() * 180;
+    poly(m.x, [[-44, BASE + 40], [-36, BASE - h], [10, BASE - h - 22], [40, BASE - h + 18], [48, BASE + 40]], vgrad(m.x, BASE - h, BASE + 40, mix(T.mid, T.moon, 0.16), T.mid));
+    for (let k = 0; k < 5; k++) line(m.x, [[-24 + k * 12, BASE - h + 30], [-18 + k * 12, BASE - 40]], rgba('#000000', 0.22), 2.5);
+    // bone totem crossbars & hanging skull
+    if (i % 2 === 0) {
+      line(m.x, [[-56, BASE - h + 58], [56, BASE - h + 46]], '#b8b29c', 7);
+      oval(m.x, 0, BASE - h + 74, 16, 18, '#cfc9b0');
+      oval(m.x, -5, BASE - h + 72, 4, 4, '#12181c');
+      oval(m.x, 6, BASE - h + 72, 4, 4, '#12181c');
+    }
+    if (i % 3 === 1) {
+      // glowing eyes in a dark crevice
+      oval(m.x, -10, BASE - 90, 4, 3, '#ffe878');
+      oval(m.x, 6, BASE - 90, 4, 3, '#ffe878');
+      glow(m.x, -2, BASE - 90, 26, '#ffe060', 0.45);
+    }
+  });
+  mistFade(m.x, W, 620, 880, T.mist, 0.5);
+  put(scene, 'layer1', m.c);
+  const e = mk(W, WORLD_H, 1);
+  for (let i = 0; i < 6; i++) wrap(e.x, W, ((i + r() * 0.6) / 6) * W, 180, i + 400, (q) => {
+    poly(e.x, [[-60, BASE + 60], [-30, BASE - 80 - q() * 70], [34, BASE - 50 - q() * 60], [66, BASE + 60]], T.near);
+  });
+  e.x.fillStyle = T.near; e.x.fillRect(0, BASE + 30, W, 200);
+  put(scene, 'layer2', e.c);
+}
+
+function orcs(scene: Phaser.Scene, T: Theme, lv: number): void {
+  const r = rng(lv * 47 + 13);
+  const f = mk(W, WORLD_H, 0.7);
+  // volcanic ridges & smoke plumes
+  for (let i = 0; i < 7; i++) wrap(f.x, W, ((i + r() * 0.5) / 7) * W, 260, i + 17, (q) => {
+    const h = 210 + q() * 210;
+    const wd = 160 + q() * 120;
+    poly(f.x, [[-wd, BASE + 40], [-wd * 0.35, BASE - h], [wd * 0.3, BASE - h * 0.85], [wd, BASE + 40]], mix(T.far, T.mist, 0.25 + q() * 0.3));
+    if (i % 3 === 0) glow(f.x, 0, BASE - h + 10, 120, '#ff6a2a', 0.32);
+  });
+  mistFade(f.x, W, 440, 860, T.mist, 0.72);
+  put(scene, 'layer0', f.c);
+  const m = mk(W, WORLD_H, 1);
+  // iron palisades, war banners, burning braziers
+  for (let i = 0; i < 8; i++) wrap(m.x, W, ((i + 0.2 + r() * 0.4) / 8) * W, 180, i + 120 + lv, (q) => {
+    const h = 180 + q() * 120;
+    for (let k = -2; k <= 2; k++) {
+      const sh = h - Math.abs(k) * 24;
+      poly(m.x, [[k * 24 - 10, BASE + 40], [k * 24 - 7, BASE - sh + 26], [k * 24, BASE - sh], [k * 24 + 7, BASE - sh + 26], [k * 24 + 10, BASE + 40]], mix(T.mid, '#4a2820', 0.35));
+    }
+    if (i % 2 === 0) {
+      line(m.x, [[68, BASE + 40], [68, BASE - 210]], '#3c261c', 7);
+      poly(m.x, [[72, BASE - 200], [126, BASE - 186], [116, BASE - 110], [92, BASE - 134], [72, BASE - 104]], '#9c241e');
+    } else {
+      // burning brazier
+      poly(m.x, [[44, BASE - 100], [82, BASE - 100], [74, BASE - 76], [52, BASE - 76]], '#241a18');
+      line(m.x, [[63, BASE - 76], [63, BASE + 40]], '#241a18', 8);
+      glow(m.x, 63, BASE - 116, 86, '#ff7a2a', 0.65);
+      oval(m.x, 63, BASE - 112, 14, 18, '#ffd06a');
+    }
+  });
+  mistFade(m.x, W, 640, 880, T.mist, 0.45);
+  put(scene, 'layer1', m.c);
+  const e = mk(W, WORLD_H, 1);
+  for (let i = 0; i < 14; i++) wrap(e.x, W, r() * W, 80, i + 700, (q) => {
+    const h = 60 + q() * 90;
+    poly(e.x, [[-12, BASE + 60], [0, BASE - h], [12, BASE + 60]], T.near);
+  });
+  e.x.fillStyle = T.near; e.x.fillRect(0, BASE + 30, W, 200);
+  put(scene, 'layer2', e.c);
+}
+
+function elves(scene: Phaser.Scene, T: Theme, lv: number): void {
+  const r = rng(lv * 53 + 19);
+  const f = mk(W, WORLD_H, 0.7);
+  // silver-barked ancient oaks & sunlit canopy
+  for (let i = 0; i < 11; i++) wrap(f.x, W, ((i + r() * 0.6) / 11) * W, 200, i + 23, (q) => {
+    const w = 22 + q() * 20;
+    poly(f.x, [[-w, 0], [-w * 0.9, 600], [-w * 1.4, BASE + 40], [w * 1.4, BASE + 40], [w * 0.9, 600], [w, 0]], mix(T.far, '#dce8e6', 0.32));
+    foliage(f.x, q, 0, 160 + q() * 140, 130, 54, mix(T.moss, T.mist, 0.42), 36);
+  });
+  mistFade(f.x, W, 420, 860, T.mist, 0.74);
+  put(scene, 'layer0', f.c);
+  const m = mk(W, WORLD_H, 1);
+  // marble arches & golden hanging lanterns
+  for (let i = 0; i < 5; i++) wrap(m.x, W, ((i + 0.5) / 5) * W, 260, i + 160 + lv, (q) => {
+    giant(m.x, q, 40, mix(T.mid, '#c8d6d2', 0.45), '#ffffff');
+    // marble arch beside the trunk
+    const ax = 150;
+    m.x.beginPath(); m.x.arc(ax, 540, 74, Math.PI, 0); m.x.lineTo(ax + 74, BASE + 40); m.x.lineTo(ax + 54, BASE + 40); m.x.lineTo(ax + 54, 540); m.x.arc(ax, 540, 54, 0, Math.PI, true); m.x.lineTo(ax - 54, BASE + 40); m.x.lineTo(ax - 74, BASE + 40); m.x.closePath();
+    m.x.fillStyle = mix('#d6ded8', T.mist, 0.35); m.x.fill();
+    // hanging golden lantern
+    line(m.x, [[ax, 486], [ax, 545]], '#d8b45c', 2.5);
+    oval(m.x, ax, 558, 10, 15, '#ffe89a');
+    glow(m.x, ax, 558, 56, '#ffd86a', 0.55);
+  });
+  for (let i = 0; i < 18; i++) wrap(m.x, W, r() * W, 180, i + 800, (q) => foliage(m.x, q, 0, 120 + q() * 140, 140, 48, mix(T.moss, '#e8f4d0', 0.16), 44));
+  mistFade(m.x, W, 620, 880, T.mist, 0.42);
+  put(scene, 'layer1', m.c);
+  const e = mk(W, WORLD_H, 1);
+  for (let i = 0; i < 70; i++) wrap(e.x, W, r() * W, 30, i + 900, (q) => line(e.x, [[0, BASE + 40], [(q() - 0.5) * 26, BASE - 20 - q() * 44]], T.near, 3.5));
+  e.x.fillStyle = T.near; e.x.fillRect(0, BASE + 34, W, 200);
+  put(scene, 'layer2', e.c);
+}
+
+function dwarves(scene: Phaser.Scene, T: Theme, lv: number): void {
+  const f = mk(W, WORLD_H, 0.7);
+  // subterranean cavern ceiling + distant magma glow
+  f.x.fillStyle = vgrad(f.x, 540, BASE + 60, rgba('#ff6a22', 0), rgba('#ff6a22', 0.42));
+  f.x.fillRect(0, 540, W, 360);
+  for (let i = 0; i < 9; i++) wrap(f.x, W, ((i + 0.3) / 9) * W, 160, i + 31, (q) => {
+    poly(f.x, [[-34, 0], [-28, BASE + 40], [28, BASE + 40], [34, 0]], mix(T.far, T.mist, 0.25));
+    // carved amber rune diamond
+    const ry = 360 + (i % 3) * 110;
+    line(f.x, [[-12, ry], [0, ry - 20], [12, ry], [0, ry + 20], [-12, ry]], T.accent, 3);
+    glow(f.x, 0, ry, 40, T.accent, 0.4);
+  });
+  mistFade(f.x, W, 520, 880, T.mist, 0.55);
+  put(scene, 'layer0', f.c);
+  const m = mk(W, WORLD_H, 1);
+  // colossal granite pillars, iron chains, glowing forge arches
+  for (let i = 0; i < 5; i++) wrap(m.x, W, ((i + 0.5) / 5) * W, 240, i + 210 + lv, (q) => {
+    poly(m.x, [[-56, 0], [-48, BASE + 40], [48, BASE + 40], [56, 0]], vgrad(m.x, 0, BASE, mix(T.mid, '#807878', 0.28), T.mid));
+    poly(m.x, [[-68, 220], [68, 220], [60, 260], [-60, 260]], mix(T.mid, '#9a8c84', 0.32));
+    for (const ry of [360, 500, 640]) {
+      line(m.x, [[-18, ry], [0, ry - 24], [18, ry], [0, ry + 24], [-18, ry]], '#ffb84a', 3.5);
+      glow(m.x, 0, ry, 44, '#ff9830', 0.45);
+    }
+    // hanging iron chain to the next pillar
+    m.x.beginPath(); m.x.moveTo(54, 248); m.x.quadraticCurveTo(180, 340, 310, 248); m.x.strokeStyle = '#3a3c42'; m.x.lineWidth = 7; m.x.stroke();
+  });
+  put(scene, 'layer1', m.c);
+  const e = mk(W, WORLD_H, 1);
+  for (let i = 0; i < 8; i++) wrap(e.x, W, ((i + 0.5) / 8) * W, 120, i + 600, (q) => spike(e.x, q, 0, 90 + q() * 110, 36 + q() * 24, 1, T.near, T.accent));
+  e.x.fillStyle = vgrad(e.x, BASE + 10, BASE + 70, rgba('#ff6a22', 0), T.near);
+  e.x.fillRect(0, BASE + 10, W, 200);
+  put(scene, 'layer2', e.c);
+}
+
+function mancastle(scene: Phaser.Scene, T: Theme, lv: number): void {
+  const inside = lv >= 47;
+  const f = mk(W, WORLD_H, 0.7);
+  if (!inside) {
+    // grand stone citadel spires on the skyline
+    for (let i = 0; i < 6; i++) wrap(f.x, W, ((i + 0.4) / 6) * W, 240, i + 41, (q) => {
+      const h = 300 + q() * 180;
+      poly(f.x, [[-50, BASE + 40], [-46, BASE - h], [46, BASE - h], [50, BASE + 40]], mix(T.far, T.mist, 0.3));
+      poly(f.x, [[-58, BASE - h], [0, BASE - h - 90], [58, BASE - h]], mix('#6a2834', T.mist, 0.4));
+      oval(f.x, 0, BASE - h + 60, 14, 24, '#ffd878');
+      glow(f.x, 0, BASE - h + 60, 48, '#ffb84a', 0.45);
+    });
+    mistFade(f.x, W, 440, 860, T.mist, 0.72);
+  } else {
+    // cathedral interior stained glass & vaulting
+    f.x.fillStyle = vgrad(f.x, 0, BASE, T.skyTop, mix(T.far, '#241828', 0.4));
+    f.x.fillRect(0, 0, W, WORLD_H);
+    for (let i = 0; i < 5; i++) stained(f.x, ((i + 0.5) / 5) * W, 220, 110, 320, i + 50);
+  }
+  put(scene, 'layer0', f.c);
+  const m = mk(W, WORLD_H, 1);
+  for (let i = 0; i < 5; i++) wrap(m.x, W, ((i + 0.5) / 5) * W, 260, i + 260 + lv, (q) => {
+    // stone castle buttresses, battlements, royal crimson banners
+    poly(m.x, [[-52, 180], [-46, BASE + 40], [46, BASE + 40], [52, 180]], vgrad(m.x, 180, BASE, mix(T.mid, '#a8a2ac', 0.3), T.mid));
+    for (let k = -2; k <= 2; k += 2) poly(m.x, [[k * 20 - 10, 182], [k * 20 - 10, 152], [k * 20 + 10, 152], [k * 20 + 10, 182]], mix(T.mid, '#b8b0bc', 0.35));
+    banner(m.x, 0, 340, 58, 170);
+    if (inside) {
+      // golden candelabra glow
+      line(m.x, [[180, 180], [180, 330]], '#3a2a1c', 4);
+      glow(m.x, 180, 340, 74, '#ffd068', 0.55);
+      oval(m.x, 180, 340, 18, 10, '#ffe89a');
+    }
+  });
+  mistFade(m.x, W, 620, 880, T.mist, 0.4);
+  put(scene, 'layer1', m.c);
+  const e = mk(W, WORLD_H, 1);
+  for (let i = 0; i < 4; i++) wrap(e.x, W, ((i + 0.25) / 4) * W, 220, i + 700, () => {
+    poly(e.x, [[-34, BASE + 60], [-30, 540], [30, 540], [34, BASE + 60]], T.near);
+  });
+  e.x.fillStyle = T.near; e.x.fillRect(0, BASE + 30, W, 200);
+  put(scene, 'layer2', e.c);
+}
+
 export function buildWorld(scene: Phaser.Scene, T: Theme, lv: number): void {
-  [buildForest, caves, swamp, fairy, village, castle][T.world](scene, T, lv);
+  [buildForest, caves, swamp, fairy, village, castle, trolls, orcs, elves, dwarves, mancastle][T.world](scene, T, lv);
 }
 
 /* ---------- things you stand on ---------- */
@@ -632,4 +826,35 @@ export function buildWorldProps(scene: Phaser.Scene): void {
   prop(scene, 'rockfall', 50, 60, (x) => { poly(x, [[-18, -44], [2, -54], [19, -42], [12, -18], [2, 0], [-10, -20]], vgrad(x, -54, 0, '#8a96b8', '#363e58')); line(x, [[-6, -46], [2, -30], [-4, -14]], '#232838', 2); });
   prop(scene, 'rootspike', 70, 170, (x, r) => { for (const [a, h, c] of [[-14, 100, '#4a3220'], [13, 118, '#3a2618'], [0, 158, '#6e4c30']] as [number, number, string][]) poly(x, [[a - 13, 6], [a - 6 + (r() - 0.5) * 8, -h * 0.5], [a + (r() - 0.5) * 14, -h], [a + 7, -h * 0.5], [a + 14, 6]], c); line(x, [[-4, 0], [-3, -80], [0, -150]], '#a8845a', 2.4); });
   prop(scene, 'water', 512, 100, (x, r) => { x.fillStyle = vgrad(x, -100, 0, 'rgba(88,140,54,.85)', 'rgba(10,22,10,.98)'); x.fillRect(-256, -96, 512, 96); for (let i = 0; i < 46; i++) { const a = -230 + r() * 420; const b = -92 + r() * 74; line(x, [[a, b], [a + 18 + r() * 44, b]], rgba('#d8ff8a', 0.32 * (1 + b / 100) + 0.05), 1.6); } line(x, [[-256, -95], [256, -95]], rgba('#e8ffa0', 0.6), 2.4); });
+
+  prop(scene, 'chest', 76, 62, (x) => {
+    // closed ornate shard chest
+    poly(x, [[-30, 0], [-32, -34], [32, -34], [30, 0]], vgrad(x, -34, 0, '#7a4a24', '#381e0e'));
+    blob(x, [[-34, -32], [-30, -52], [0, -58], [30, -52], [34, -32]], vgrad(x, -58, -32, '#9a6030', '#4a2812'));
+    line(x, [[-32, -32], [32, -32]], '#e8c058', 5);
+    for (const bx of [-22, 22]) line(x, [[bx, -52], [bx, -2]], '#d8aa42', 4.5);
+    poly(x, [[-7, -38], [7, -38], [6, -24], [-6, -24]], '#ffe07a');
+    glow(x, 0, -32, 34, '#4fc4e8', 0.45);
+  });
+  prop(scene, 'chestOpen', 76, 68, (x) => {
+    poly(x, [[-30, 0], [-32, -34], [32, -34], [30, 0]], vgrad(x, -34, 0, '#6a3e1c', '#2e180c'));
+    poly(x, [[-32, -34], [-26, -60], [26, -60], [32, -34]], '#3a1e0e');
+    line(x, [[-32, -34], [32, -34]], '#d8aa42', 4);
+    for (const bx of [-22, 22]) line(x, [[bx, -34], [bx, -2]], '#c89a38', 4);
+  });
+  prop(scene, 'fairyChest', 96, 86, (x) => {
+    glow(x, 0, -40, 64, '#64f2c8', 0.65);
+    poly(x, [[-36, 0], [-38, -40], [38, -40], [36, 0]], vgrad(x, -40, 0, '#5a326e', '#261036'));
+    blob(x, [[-40, -38], [-34, -64], [0, -72], [34, -64], [40, -38]], vgrad(x, -72, -38, '#7a4496', '#361a4c'));
+    line(x, [[-38, -38], [38, -38]], '#ffe28a', 6);
+    for (const bx of [-26, 0, 26]) line(x, [[bx, -66], [bx, -2]], '#ffd060', 4.5);
+    oval(x, 0, -38, 9, 10, '#7affea');
+    glow(x, 0, -38, 28, '#64f2c8', 0.9);
+  });
+  prop(scene, 'fairyChestOpen', 96, 92, (x) => {
+    glow(x, 0, -52, 70, '#64f2c8', 0.45);
+    poly(x, [[-36, 0], [-38, -40], [38, -40], [36, 0]], vgrad(x, -40, 0, '#4a285c', '#1e0c2a'));
+    poly(x, [[-38, -40], [-32, -74], [32, -74], [38, -40]], '#2c143c');
+    line(x, [[-38, -40], [38, -40]], '#ffe28a', 5);
+  });
 }

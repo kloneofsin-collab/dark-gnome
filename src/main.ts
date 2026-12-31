@@ -9,7 +9,7 @@ import { FOES, LEVELS } from './data';
 import { Play } from './game';
 import { input } from './input';
 import { audio } from './audio';
-import { G } from './state';
+import { G , wandCd } from './state';
 import { ui } from './ui';
 import { initEntry, showEntry } from './splash';
 
@@ -108,4 +108,4 @@ window.addEventListener('resize', () => {
 });
 
 // Read by qa/verify.cjs.
-(window as unknown as { __dg: unknown }).__dg = { game, play, G, input, ui, LEVELS, FOES, SHEETS, Play, audio };
+(window as unknown as { __dg: unknown }).__dg = { game, play, G, input, ui, LEVELS, FOES, SHEETS, Play, audio, wandCd };

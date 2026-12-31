@@ -52,7 +52,7 @@ const ok = (name, v, extra = '') => { console.log((v ? 'PASS ' : 'FAIL ') + name
     }
     return { start, plat: plat.map(Math.round), landedAt, end: { x: Math.round(f.x), y: Math.round(f.y), home: Math.round(f.home) }, onPlat: f.x >= plat[0] && f.x <= plat[0] + plat[2] };
   });
-  ok('frog jumps from the ground onto the platform where the player stands', frog.landedAt !== null && frog.onPlat && frog.end.y === frog.plat[1], JSON.stringify(frog));
+  ok('frog jumps from the ground onto the platform where the player stands', frog.landedAt !== null && frog.onPlat && frog.end.home === frog.plat[1], JSON.stringify(frog));
 
   // Screenshot: frog mid-leap.
   await load(8);
@@ -150,7 +150,62 @@ const ok = (name, v, extra = '') => { console.log((v ? 'PASS ' : 'FAIL ') + name
 
   // 4. Soak: every level runs with the player walking through it; enemies stay on surfaces.
   const soak = [];
-  for (let lv = 0; lv < 24; lv++) {
+    // Pit-edge turn-around & petrified flying fairy dropping down a hole
+  await load(0);
+  const pitRes = await p.evaluate(() => {
+    const s = __dg.play();
+    s.paused = true;
+    s.foes.forEach((f) => { f.spr.destroy(); f.dead = true; });
+    s.foes = [];
+    const gi = s.L.ground.findIndex((g, i) => s.L.ground[i + 1] && s.L.ground[i + 1][0] - g[1] > 80);
+    const edge = s.L.ground[gi][1];
+    const f = s.spawn('scout', edge - 28);
+    f.dir = 1; f.seen = true;
+    s.p.x = edge + 600;
+    s.p.y = s.floorAt(s.p.x, 0);
+    let turnedAway = false, fell = false, minX = f.x, log0 = null, maxAwayX = -Infinity, stayedAway = true;
+    for (let i = 0; i < 60 * 3; i++) {
+      s.step(1 / 60);
+      if (f.dir === -1) turnedAway = true;
+      minX = Math.min(minX, f.x);
+      if (f.y > 900 || f.dead) fell = true;
+    }
+        log0 = { x: Math.round(f.x), retreat: f.retreat };
+    // Player comes close, standing on the far side of the hole near its edge.
+    s.p.x = edge + 150; s.p.y = s.floorAt(s.p.x, 0);
+    let approached = false;
+    const xBeforeApproach = f.x;
+    let maxCloseX = f.x;
+    for (let i = 0; i < 60 * 3; i++) {
+      s.step(1 / 60);
+      maxCloseX = Math.max(maxCloseX, f.x);
+      if (f.x > xBeforeApproach + 20 && f.x > edge - 40) approached = true;
+      if (f.y > 900 || f.dead) fell = true;
+    }
+    s.paused = false;
+    return { turnedAway, movedAway: edge - 28 - minX > 30, beforeClose: log0, backToEdgeWhileFar: Math.round(maxAwayX), approached, closestToEdge: Math.round(maxCloseX), fell };
+  });
+  ok('ground enemy turns around at hole edge, approaches when player is close, never falls', pitRes.turnedAway && pitRes.movedAway && pitRes.approached && !pitRes.fell, JSON.stringify(pitRes));
+
+  await load(12);
+  const fairyDrop = await p.evaluate(() => {
+    const s = __dg.play();
+    s.paused = true;
+    const holeX = s.L.ground[0][1] + 70;
+    const fairy = s.spawn('pixie', holeX, 560);
+    s.petrify(fairy, false);
+    let dropped = false, maxY = fairy.y;
+    for (let i = 0; i < 60 * 3; i++) {
+      s.step(1 / 60);
+      maxY = Math.max(maxY, fairy.y);
+      if (fairy.dead || fairy.y > 950) { dropped = true; break; }
+    }
+    s.paused = false;
+    return { dropped, maxY: Math.round(maxY), dead: fairy.dead };
+  });
+  ok('petrified flying fairy drops down a hole', fairyDrop.dropped, JSON.stringify(fairyDrop));
+
+  for (let lv = 0; lv < 49; lv++) {
     await load(lv);
     soak.push(await p.evaluate(async (lv) => {
       const s = __dg.play();

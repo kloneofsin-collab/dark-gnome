@@ -7,7 +7,8 @@ import type { TrackId } from './music';
 
 export const LOOPING: Record<TrackId, boolean> = {
   title: true, forest: true, caves: true, swamps: true, fairy: true, village: true, castle: true,
-  miniboss: true, king: true, victory: false, defeat: false,
+  trolls: true, orcs: true, elves: true, dwarves: true, mancastle: true,
+  miniboss: true, king: true, manking: true, victory: false, defeat: false,
 };
 
 const XFADE = 1.2;

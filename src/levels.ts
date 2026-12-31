@@ -1,4 +1,6 @@
 import type { FoeType, LevelDef } from './data';
+const BOSS_IDX = new Set([3, 7, 11, 15, 19, 23, 28, 33, 38, 43, 46, 48]);
+const worldIdx = (lv: number): number => lv < 24 ? Math.floor(lv / 4) : 6 + Math.floor((lv - 24) / 5);
 
 /**
  * Each level is a hand-written route. Offsets are measured from the start of the current stretch.
@@ -28,8 +30,8 @@ function route(name: string, place: string, src: string): LevelDef {
       const [o, h, pw] = t.slice(1).split(':').map(Number);
       pl = [sx + o, L.ground[L.ground.length - 1][2] - h, pw];
       L.plats.push(pl);
-    } else if (t === '*') L.shards.push([pl[0] + pl[2] / 2 - 51, pl[1] - 40, 4]);
-    else if (t.startsWith('*@')) L.shards.push([sx + Number(t.slice(2)), L.ground[L.ground.length - 1][2] - 45, 4]);
+    } else if (t === '*') L.shards.push([pl[0] + pl[2] / 2 - 68, pl[1] - 40, 6]);
+    else if (t.startsWith('*@')) L.shards.push([sx + Number(t.slice(2)), L.ground[L.ground.length - 1][2] - 45, 6]);
     else if (t === '+') L.hearts.push([pl[0] + pl[2] / 2, pl[1] - 12]);
     else if (t.endsWith('^')) L.foes.push([t.slice(0, -1) as FoeType, pl[0] + pl[2] / 2, pl[1]]);
     else if (at) {
@@ -47,7 +49,7 @@ function route(name: string, place: string, src: string): LevelDef {
 function arena(name: string, place: string, boss: FoeType, plats: [number, number, number][], kind?: 'deck'): LevelDef {
   return {
     name, place, length: 1900, ground: [kind ? [0, 1900, 760, kind] : [0, 1900, 760]], plats, foes: [[boss, 1330]],
-    shards: plats.map(([x, y, pw]) => [x + pw / 2 - 51, y - 40, 4]), hearts: [[plats[plats.length - 1][0] + 40, plats[plats.length - 1][1] - 12]], checkpoints: [], thorns: [], exit: -1,
+    shards: plats.map(([x, y, pw]) => [x + pw / 2 - 68, y - 40, 6]), hearts: [[plats[plats.length - 1][0] + 40, plats[plats.length - 1][1] - 12]], checkpoints: [], thorns: [], exit: -1,
   };
 }
 
@@ -265,8 +267,8 @@ export const LEVELS: LevelDef[] = [
   ].join(' ')), 200),
   route('The Echoing Galleries', 'Ledge above ledge above ledge', [
     'g760 p220:130:200 * p470:255:200 bat@560:340 crawler@560 p170:380:190 * + lurker@660',
-    '_190 p800:125:180 u60 g480 crawler@250 p140:130:200 crawler^ p380:255:180 * bat@240:320 _200 p500:125:190 * n60 g880 c@90 lurker@320 p250:130:200 p490:255:200 crawler^ p730:380:180 * bat@610:260 crawler@730',
-    'u80 g360 bat@170:240 u80 g360 lurker@220 _190 p370:105:180 * n160 g600 c@80 t@240:100 p210:130:180 crawler@460 bat@400:260',
+    '_190 p800:125:180 u60 g480 crawler@250 p140:130:200 crawler^ p380:255:180 * bat@240:320 _200 p500:125:190 * n60 g880 c@90 lurker@320 p250:130:200 p490:255:200 crawler^ p730:380:180 * bat@590:260 crawler@760',
+    'u80 g360 bat@170:240 u80 g360 lurker@220 _190 p370:105:180 * n160 g600 c@80 t@240:100 p210:130:180 crawler@490 bat@360:260',
     '_180 p590:125:180 g1400 crawler@280 p240:130:200 * p500:255:210 crawler^ + p780:130:200 lurker@520 bat@700:310 crawler@800 lurker@980 bat@1050:240',
   ].join(' ')),
   route('Lurker Deep', 'Not every stone is asleep', [
@@ -352,6 +354,116 @@ export const LEVELS: LevelDef[] = [
     '_190 u80 g440 mage@200 guard@330 _190 u60 g440 c@80 p110:130:200 canopy^ + shield@250 golem@360 _190 n140 g1350 guard@300 p240:130:200 mage^ p500:250:200 canopy^ * p770:130:200 + shield@500 t@600:120 golem@800 guard@900 mage@1000 shield@1080',
   ].join(' ')),
   arena('The Oaken Throne', 'Main boss: The Gnome King', 'king', [[210, 630, 200], [500, 515, 190], [855, 610, 200], [1210, 515, 190], [1490, 630, 200]]),
+  // ---- World 7: Troll Lands (25-29). Craggy moors, mossy monoliths, bone bridges over deep gorges. ----
+  route('Moorland Crossing', 'Rain-swept road beyond the Hollow', [
+    'g760 twhelp@440 p220:130:200 * thurler@620 _170 g520 tbrute@300 twhelp@440 _180 u60 g480 p130:130:200 thurler^ + tbrute@330 b460 twhelp@220',
+    'g660 c@80 tbrute@310 p200:130:200 * p420:250:200 thurler^ twhelp@520 _180 n60 g520 t@180:100 twhelp@360 tbrute@460',
+    '_170 u70 g460 c@80 thurler@250 twhelp@380 _180 n70 b480 tbrute@250 _180 g1100 twhelp@280 p240:130:200 thurler^ p500:250:200 * + tbrute@480 twhelp@640 tbrute@820',
+  ].join(' ')),
+  route('Totem Crags', 'Bone totems rattle in the gale', [
+    'g640 twhelp@380 p180:130:200 thurler^ * u70 g420 tbrute@250 u70 g420 p100:130:200 * twhelp@300 _180 b460 thurler@240 _180 g460 twhelp@220 tbrute@360',
+    '_180 p440:110:190 * n70 g660 c@80 tbrute@320 p200:130:200 thurler^ p430:250:200 * + twhelp@520 _180 n70 g480 t@160:100 p140:130:190 * tbrute@360',
+    '_170 u70 b480 twhelp@200 thurler@360 u60 g480 c@80 tbrute@240 twhelp@390 _180 n130 g1120 twhelp@280 p240:130:200 thurler^ p500:250:210 * + tbrute@500 thurler@680 tbrute@860',
+  ].join(' ')),
+  route('Giant-Rib Spans', 'Bridges lashed from ancient bone', [
+    'g680 tbrute@400 p210:130:200 * twhelp@560 _170 b480 thurler@260 _170 u60 g480 p120:130:200 thurler^ + tbrute@330 _180 b480 twhelp@200 twhelp@360',
+    'g640 c@80 twhelp@280 p190:130:200 tbrute^ p420:250:200 * thurler@500 _180 n60 g520 t@180:100 twhelp@350 tbrute@450',
+    '_170 u70 g460 c@80 thurler@240 tbrute@370 _180 b480 twhelp@220 _180 n70 g1160 tbrute@280 p240:130:200 thurler^ p500:250:200 * + twhelp@480 tbrute@660 thurler@840',
+  ].join(' ')),
+  route('Grimjaw\'s Toll', 'Every bridge leads to his gorge', [
+    'g700 twhelp@380 tbrute@540 p220:130:200 thurler^ * _180 p680:115:190 * g480 twhelp@230 tbrute@380 _180 u70 g480 c@80 t@190:100 p160:130:200 thurler^ tbrute@390 b460 twhelp@220',
+    'g500 tbrute@260 p120:130:200 * thurler@380 _180 p480:110:190 + n70 g720 c@80 twhelp@300 p210:130:200 thurler^ p450:250:200 * tbrute@480 twhelp@620',
+    '_180 u70 g460 thurler@220 tbrute@360 _180 n70 g1260 twhelp@280 p240:130:200 thurler^ p500:250:200 * + tbrute@520 t@600:110 twhelp@780 tbrute@920 thurler@1040',
+  ].join(' ')),
+  arena('Bridge-Breaker\'s Gorge', 'Mini-boss: Grimjaw the Bridge-Breaker', 'trollboss', [[220, 630, 210], [560, 515, 200], [1140, 515, 200], [1470, 630, 210]]),
+
+  // ---- World 8: Orc Wastes (30-34). Scorched ash plains, spiked barricades, burning braziers. ----
+  route('Ashplain Approach', 'Where the grass dies into black ash', [
+    'g760 owarg@420 p220:130:200 oshaman^ * oraider@600 _170 g520 owarg@240 oraider@400 _180 u60 g480 p130:130:200 oshaman^ + oraider@340 b460 owarg@220',
+    'g660 c@80 oraider@300 p200:130:200 * p430:250:200 oshaman^ owarg@520 _180 n60 g540 t@180:110 owarg@360 oraider@470',
+    '_170 u70 g480 c@80 oshaman@240 oraider@390 _180 n70 b480 owarg@240 _180 g1140 oraider@280 p240:130:200 oshaman^ p500:250:200 * + owarg@480 oraider@660 oshaman@840',
+  ].join(' ')),
+  route('Brazier Camp', 'Hounds run ahead of the raiders', [
+    'g660 owarg@380 p190:130:200 oshaman^ * u70 g420 oraider@250 u70 g420 p100:130:200 * owarg@300 _180 b460 oshaman@240 _180 g480 owarg@210 oraider@370',
+    '_180 p450:110:190 * n70 g680 c@80 oraider@320 p200:130:200 oshaman^ p430:250:200 * + owarg@520 _180 n70 g500 t@170:110 p150:130:190 * oraider@370',
+    '_170 u70 b480 owarg@200 oshaman@360 u60 g480 c@80 oraider@240 owarg@390 _180 n130 g1180 owarg@280 p240:130:200 oshaman^ p500:250:210 * + oraider@500 oshaman@700 oraider@880',
+  ].join(' ')),
+  route('Iron Trenches', 'Timber scaffolds over spiked pits', [
+    'g680 oraider@400 p210:130:200 * owarg@560 _170 d480 oshaman@260 _170 u60 d480 p120:130:200 oshaman^ + oraider@340 _180 b480 owarg@200 owarg@360',
+    'g660 c@80 owarg@280 p190:130:200 oraider^ p420:250:200 * oshaman@500 _180 n60 g540 t@180:110 owarg@360 oraider@460',
+    '_170 u70 d480 c@80 oshaman@240 oraider@380 _180 b480 owarg@220 _180 n70 g1180 oraider@280 p240:130:200 oshaman^ p500:250:200 * + owarg@480 oraider@680 oshaman@860',
+  ].join(' ')),
+  route('The Smoking Crater', 'Ironhide\'s vanguard before his ring', [
+    'g700 owarg@380 oraider@540 p220:130:200 oshaman^ * _180 p680:115:190 * g500 owarg@230 oraider@390 _180 u70 g480 c@80 t@190:110 p160:130:200 oshaman^ oraider@390 b460 owarg@220',
+    'g500 oraider@260 p120:130:200 * oshaman@380 _180 p480:110:190 + n70 g720 c@80 owarg@300 p210:130:200 oshaman^ p450:250:200 * oraider@480 owarg@620',
+    '_180 u70 g460 oshaman@220 oraider@360 _180 n70 g1280 owarg@280 p240:130:200 oshaman^ p500:250:200 * + oraider@520 t@600:110 owarg@780 oraider@920 oshaman@1050',
+  ].join(' ')),
+  arena('Ironhide\'s Ring', 'Mini-boss: Warlord Ironhide', 'orcboss', [[230, 630, 210], [560, 515, 200], [1140, 515, 200], [1460, 630, 210]]),
+
+  // ---- World 9: Elven Woods (35-39). Silver-barked oaks, marble arches, golden lanterns, high boughs. ----
+  route('Silver-Bark Trail', 'Where the elves swore no shadow would walk', [
+    'g760 eblade@430 p220:130:200 eranger^ * ehawk@580:220 _170 g520 eblade@260 eranger@420 _180 u60 d480 p130:130:200 eranger^ + eblade@340 b460 ehawk@220:210',
+    'g660 c@80 eblade@300 p200:130:200 * p430:250:200 eranger^ ehawk@500:230 _180 n60 g540 t@180:100 eblade@360 eranger@470',
+    '_170 u70 d480 c@80 eranger@240 eblade@390 _180 n70 b480 ehawk@240:210 _180 g1140 eblade@280 p240:130:200 eranger^ p500:250:200 * + ehawk@520:220 eblade@680 eranger@860',
+  ].join(' ')),
+  route('Marble Arches', 'Carved stone bridges through the canopy', [
+    'd660 eblade@380 p190:130:200 eranger^ * u70 d420 ehawk@240:210 u70 d420 p100:130:200 * eblade@300 _180 b460 eranger@240 _180 d480 eblade@210 eranger@370',
+    '_180 p450:110:190 * n70 d680 c@80 eblade@320 p200:130:200 eranger^ p430:250:200 * + ehawk@520:220 _180 n70 g500 t@170:100 p150:130:190 * eblade@370',
+    '_170 u70 b480 ehawk@200:210 eranger@360 u60 d480 c@80 eblade@240 eranger@390 _180 n130 d1180 eblade@280 p240:130:200 eranger^ p500:250:210 * + ehawk@520:220 eblade@700 eranger@880',
+  ].join(' ')),
+  route('Moonlit Canopy', 'Silverblades move like wind across the boughs', [
+    'd680 eblade@400 p210:130:200 * ehawk@560:210 _170 b480 eranger@260 _170 u60 d480 p120:130:200 eranger^ + eblade@340 _180 b480 ehawk@200:220 eblade@360',
+    'd660 c@80 eblade@280 p190:130:200 eranger^ p420:250:200 * ehawk@500:230 _180 n60 g540 t@180:100 eblade@360 eranger@460',
+    '_170 u70 d480 c@80 eranger@240 eblade@380 _180 b480 ehawk@220:210 _180 n70 d1180 eblade@280 p240:130:200 eranger^ p500:250:200 * + ehawk@500:220 eblade@680 eranger@860',
+  ].join(' ')),
+  route('Avenue of Lamps', 'Golden lanterns leading to the glade', [
+    'g700 eblade@380 eranger@540 p220:130:200 eranger^ * _180 p680:115:190 * d500 ehawk@230:210 eblade@390 _180 u70 d480 c@80 t@190:100 p160:130:200 eranger^ eblade@390 b460 ehawk@220:210',
+    'd500 eblade@260 p120:130:200 * eranger@380 _180 p480:110:190 + n70 g720 c@80 eblade@300 p210:130:200 eranger^ p450:250:200 * ehawk@500:220 eblade@620',
+    '_180 u70 d460 eranger@220 eblade@360 _180 n70 g1280 eblade@280 p240:130:200 eranger^ p500:250:200 * + ehawk@520:220 t@600:100 eblade@780 eranger@920 eblade@1050',
+  ].join(' ')),
+  arena('The Silver Glade', 'Mini-boss: High Warden Sylvaris', 'elfboss', [[220, 625, 210], [540, 505, 200], [1160, 505, 200], [1470, 625, 210]]),
+
+  // ---- World 10: Dwarven Halls (40-44). Carved granite gates, runed pillars, chain bridges over magma. ----
+  route('Granite Gatehouse', 'Into the roots of the mountain', [
+    'g760 dguard@430 p220:130:200 dbomb^ * dsmith@610 _170 g520 dguard@260 dbomb@420 _180 u60 g480 p130:130:200 dbomb^ + dsmith@340 b460 dguard@220',
+    'g660 c@80 dsmith@300 p200:130:200 * p430:250:200 dbomb^ dguard@520 _180 n60 g540 t@180:100 dguard@360 dsmith@470',
+    '_170 u70 g480 c@80 dbomb@240 dguard@390 _180 n70 b480 dsmith@240 _180 g1140 dguard@280 p240:130:200 dbomb^ p500:250:200 * + dsmith@480 dguard@680 dbomb@860',
+  ].join(' ')),
+  route('Ember Galleries', 'Molten coal rains from the high ledges', [
+    'g660 dguard@380 p190:130:200 dbomb^ * u70 g420 dsmith@250 u70 g420 p100:130:200 * dguard@300 _180 b460 dbomb@240 _180 g480 dguard@210 dsmith@370',
+    '_180 p450:110:190 * n70 g680 c@80 dsmith@320 p200:130:200 dbomb^ p430:250:200 * + dguard@520 _180 n70 g500 t@170:100 p150:130:190 * dsmith@370',
+    '_170 u70 b480 dguard@200 dbomb@360 u60 g480 c@80 dsmith@240 dguard@390 _180 n130 g1180 dguard@280 p240:130:200 dbomb^ p500:250:210 * + dsmith@500 dbomb@700 dsmith@880',
+  ].join(' ')),
+  route('Iron Chain Chasm', 'Heavy iron links groan over magma', [
+    'g680 dsmith@400 p210:130:200 * dguard@560 _170 b480 dbomb@260 _170 u60 g480 p120:130:200 dbomb^ + dsmith@340 _180 b480 dguard@200 dguard@360',
+    'g660 c@80 dguard@280 p190:130:200 dsmith^ p420:250:200 * dbomb@500 _180 n60 g540 t@180:100 dguard@360 dsmith@460',
+    '_170 u70 g480 c@80 dbomb@240 dsmith@380 _180 b480 dguard@220 _180 n70 g1180 dsmith@280 p240:130:200 dbomb^ p500:250:200 * + dguard@480 dsmith@680 dbomb@860',
+  ].join(' ')),
+  route('Hall of the Great Anvil', 'Hammer blows ring like thunder ahead', [
+    'g700 dguard@380 dsmith@540 p220:130:200 dbomb^ * _180 p680:115:190 * g500 dguard@230 dsmith@390 _180 u70 g480 c@80 t@190:100 p160:130:200 dbomb^ dsmith@390 b460 dguard@220',
+    'g500 dsmith@260 p120:130:200 * dbomb@380 _180 p480:110:190 + n70 g720 c@80 dguard@300 p210:130:200 dbomb^ p450:250:200 * dsmith@480 dguard@620',
+    '_180 u70 g460 dbomb@220 dsmith@360 _180 n70 g1280 dguard@280 p240:130:200 dbomb^ p500:250:200 * + dsmith@520 t@600:100 dguard@780 dsmith@920 dbomb@1050',
+  ].join(' ')),
+  arena('Stonehammer\'s Forge', 'Mini-boss: Thane Stonehammer', 'dwarfboss', [[230, 630, 210], [560, 515, 200], [1140, 515, 200], [1460, 630, 210]]),
+
+  // ---- World 11: Castle Kingdom of Man (45-49). Stone ramparts, iron portcullis (L47 Gate Boss), cathedral nave, Throne of Man (L49 Final Boss). ----
+  route('Outer Ramparts', 'Stone walls and crimson banners of Man', [
+    'g760 mfoot@420 p220:130:200 mcross^ * mknight@610 _170 g520 mfoot@250 mcleric@420 _180 u60 g480 p130:130:200 mcross^ + mknight@340 b460 mfoot@220',
+    'g660 c@80 mknight@300 p200:130:200 * p430:250:200 mcleric^ mfoot@520 _180 n60 g540 t@180:100 mfoot@360 mknight@470',
+    '_170 u70 g480 c@80 mcross@240 mknight@390 _180 n70 b480 mfoot@240 _180 g1160 mknight@280 p240:130:200 mcross^ p500:250:200 * + mfoot@480 mknight@680 mcleric@860',
+  ].join(' ')),
+  route('The Royal Courtyard', 'Cobblestones leading to the iron gate', [
+    'g680 mfoot@380 p190:130:200 mcross^ * u70 g440 mknight@250 u70 g420 p100:130:200 * mcleric@300 _180 b460 mfoot@240 _180 g480 mfoot@210 mknight@370',
+    '_180 p450:110:190 * n70 g680 c@80 mknight@320 p200:130:200 mcross^ p430:250:200 * + mcleric@520 _180 n70 g500 t@170:100 p150:130:190 * mknight@370',
+    '_170 u70 b480 mfoot@200 mcross@360 u60 g480 c@80 mknight@240 mfoot@390 _180 n130 g1200 mfoot@280 p240:130:200 mcross^ p500:250:210 * + mknight@500 mcleric@700 mknight@880',
+  ].join(' ')),
+  arena('The Iron Portcullis', 'Gate boss: Sir Valen, Gate Captain', 'gateboss', [[230, 630, 210], [560, 515, 200], [1140, 515, 200], [1460, 630, 210]]),
+  route('The Cathedral Nave', 'Stained glass and the last knights before the throne', [
+    'g720 mfoot@380 mknight@540 p220:130:200 mcleric^ * _180 p700:115:190 * g500 mfoot@230 mknight@390 _180 u70 g480 c@80 t@190:100 p160:130:200 mcross^ mknight@390 b460 mfoot@220',
+    'g500 mknight@260 p120:130:200 * mcleric@380 _180 p480:110:190 + n70 g720 c@80 mfoot@300 p210:130:200 mcross^ p450:250:200 * mknight@480 mcleric@620',
+    '_180 u70 g480 mcleric@220 mknight@360 _180 n70 g1320 mfoot@280 p240:130:200 mcross^ p500:250:200 * + mknight@520 t@600:100 mcleric@780 mknight@940 mfoot@1060',
+  ].join(' ')),
+  arena('The Throne of Man', 'Final boss: King Aldric of Man', 'manking', [[210, 630, 200], [500, 515, 190], [855, 610, 200], [1210, 515, 190], [1490, 630, 200]]),
 ];
 
 /** A few more enemies in worlds 2-6, placed in the largest gaps and then spaced like the rest. */
@@ -400,9 +512,30 @@ function reinforce(L: LevelDef, extra: number): void {
   }
 }
 
+/** Place 2 shard chests on safe ground in each non-boss level to fund upgrades without enemy diamond drops. */
+function addShardChests(L: LevelDef, world: number): void {
+  const amt = 12 + world * 2;
+  L.chests = [];
+  for (const frac of [0.38, 0.76]) {
+    const target = L.length * frac;
+    let best: [number, number] | null = null;
+    let bestD = Infinity;
+    for (const g of L.ground) {
+      if (g[1] - g[0] < 160) continue;
+      const cx = Math.round(Math.max(g[0] + 70, Math.min(g[1] - 70, target)));
+      if (L.thorns.some(([tx, tw, ty]) => cx > tx - 40 && cx < tx + tw + 40 && Math.abs(ty - g[2]) < 3)) continue;
+      if (L.checkpoints.some((c) => Math.abs(cx - c) < 90)) continue;
+      const d = Math.abs(cx - target);
+      if (d < bestD) { bestD = d; best = [cx, g[2]]; }
+    }
+    if (best) L.chests.push([best[0], best[1], amt]);
+  }
+}
+
 LEVELS.forEach((L, i) => {
-  if (i % 4 === 3) return;
-  const world = Math.floor(i / 4);
+  if (BOSS_IDX.has(i)) return;
+  const world = worldIdx(i);
   if (world >= 1) reinforce(L, world >= 3 ? 3 : 2);
   spaceFoes(L);
+  addShardChests(L, world);
 });

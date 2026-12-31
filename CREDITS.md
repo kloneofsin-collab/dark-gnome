@@ -13,6 +13,12 @@ The game's music is pre-made music by the artists below. Each track was trimmed 
 | Great Tree Castle | Rites | Kevin MacLeod | CC BY 4.0 | https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100722 |
 | Mini-bosses | Volatile Reaction | Kevin MacLeod | CC BY 4.0 | https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1400039 |
 | Gnome King | Final Battle of the Dark Wizards | Kevin MacLeod | CC BY 4.0 | https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1500085 |
+| Troll Lands | Darkling | Kevin MacLeod | CC BY 4.0 | https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1700050 |
+| Orc Wastes | Death and Axes | Kevin MacLeod | CC BY 4.0 | https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1700049 |
+| Elven Woods | Hidden Past | Kevin MacLeod | CC BY 4.0 | https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1600030 |
+| Dwarven Halls | Crossing the Chasm | Kevin MacLeod | CC BY 4.0 | https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1700026 |
+| Castle Kingdom of Man | Crusade | Kevin MacLeod | CC BY 4.0 | https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100884 |
+| King of Man | Final Count | Kevin MacLeod | CC BY 4.0 | https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100657 |
 | Victory | Victory Fanfare Short | cynicmusic | CC0 1.0 | https://opengameart.org/content/victory-fanfare-short |
 | Defeat | sadending1 (from Game Over Sad Short Music Clips) | Robin Lamb | CC0 1.0 | https://opengameart.org/content/game-over-sad-short-music-clips |
 
@@ -28,6 +34,12 @@ Kevin MacLeod tracks are licensed under Creative Commons: By Attribution 4.0 (ht
 - "Rites" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/
 - "Volatile Reaction" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/
 - "Final Battle of the Dark Wizards" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/
+- "Darkling" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/
+- "Death and Axes" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/
+- "Hidden Past" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/
+- "Crossing the Chasm" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/
+- "Crusade" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/
+- "Final Count" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/
 
 CC0 tracks (credit not required, given as a courtesy):
 
