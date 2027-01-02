@@ -166,6 +166,27 @@ export const fae = (skin: string, wing: string, hair: string, thorns: boolean): 
   line(x, [[5, -31], [9, -30], [12, -32]], '#1a0818', 1.3);
 };
 
+
+/** A troll arm: shoulder, upper arm, forearm and a knuckled fist, optionally gripping a club or boulder. */
+const trollArm = (x: C, sx: number, sy: number, ex: number, ey: number, hx: number, hy: number, col: string, w: number): void => {
+  oval(x, sx, sy, w * 0.72, w * 0.66, mix(col, '#ffffff', 0.06));
+  line(x, [[sx, sy], [ex, ey]], col, w);
+  line(x, [[ex, ey], [hx, hy]], mix(col, '#ffffff', 0.06), w * 0.84);
+  oval(x, ex, ey, w * 0.46, w * 0.42, mix(col, '#000000', 0.08));
+  const fr = w * 0.62;
+  oval(x, hx, hy, fr, fr * 0.9, mix(col, '#ffffff', 0.14));
+  for (const k of [-1, 0, 1]) oval(x, hx + k * fr * 0.5, hy + fr * 0.45, fr * 0.26, fr * 0.22, mix(col, '#000000', 0.18));
+};
+
+const trollClub = (x: C, hx: number, hy: number, ang: number, len: number, wd: number): void => {
+  x.save();
+  x.translate(hx, hy);
+  x.rotate(ang);
+  poly(x, [[-len * 0.22, -wd * 0.35], [len * 0.45, -wd * 0.55], [len * 0.9, -wd], [len, -wd * 0.6], [len, wd * 0.6], [len * 0.9, wd], [len * 0.45, wd * 0.55], [-len * 0.22, wd * 0.35]], vgrad(x, -wd, wd, '#8a6844', '#33241a'));
+  for (const [q, r2] of [[0.55, -0.85], [0.78, -1], [0.92, -0.7], [0.66, 0.85], [0.88, 0.95]]) poly(x, [[len * q - wd * 0.3, r2 * wd * 0.9], [len * q, r2 * wd * 1.7], [len * q + wd * 0.3, r2 * wd * 0.9]], '#d8d4c0');
+  x.restore();
+};
+
 /* ---------------- bosses ---------------- */
 const troll: Draw = (x, p, pass) => {
   const s = Math.sin(p.ph * TAU) * p.mv;
@@ -201,7 +222,6 @@ const troll: Draw = (x, p, pass) => {
     line(x, [[k * 22 - 4, -56], [k * 26 + s * k * 16, -30], [k * 26 + s * k * 24, -6]], mix(c, '#000000', k < 0 ? 0.5 : 0.25), 34);
     blob(x, [[k * 26 + s * k * 24 - 20, -12], [k * 26 + s * k * 24 + 26, -13], [k * 26 + s * k * 24 + 32, 0], [k * 26 + s * k * 24 - 20, 1]], mix(c, '#000000', k < 0 ? 0.5 : 0.2));
   }
-  arm(30, -122 + b, ang + 0.25, mix(c, '#000000', 0.4), false);
   for (const [a, px, l, wd, col] of [[-0.9, -52, 46, 11, '#4a5ae0'], [-0.5, -36, 74, 14, '#4a8cff'], [-0.15, -14, 58, 12, '#7a5aff'], [0.15, 6, 40, 9, '#4ac8ff']] as [number, number, number, number, string][]) shard(x, px, -146 + b, a, l, wd, col);
   blob(x, [[-62, -76], [-66, -126], [-36, -166], [18, -166], [54, -136], [52, -84], [28, -48], [-34, -46]], vgrad(x, -166 + b, -46, mix(c, '#ffffff', 0.15), mix(c, '#000000', 0.55)));
   blob(x, [[-8, -128], [42, -122], [46, -78], [16, -54], [-10, -66]], mix(c, '#c8c0a0', 0.4));
@@ -214,6 +234,8 @@ const troll: Draw = (x, p, pass) => {
   oval(x, 46, -153 + b, 5, 4, '#ffe9a0');
   oval(x, 66, -151 + b, 4.4, 3.8, '#ffe9a0');
   line(x, [[36, -163 + b], [54, -158 + b], [74, -161 + b]], '#2c3446', 6);
+  // far arm on the back side, drawn over the body so both arms are always visible
+  arm(-50, -124 + b, hit ? 1.9 : up ? 2.6 : 1.55 - s * 0.18, mix(c, '#000000', 0.22), false);
   arm(-38, -126 + b, ang, c, true);
 };
 
@@ -296,6 +318,7 @@ const nightbloom: Draw = (x, p, pass) => {
 
 const twhelp: Draw = (x, p, pass) => {
   const hop = p.a1 < 0 ? -12 : p.a1 > 0 ? 5 : 0;
+  const sw = Math.sin(p.ph * TAU) * p.mv;
   if (pass) {
     glow(x, 12, -32 + hop, 7, '#ffe060', 0.9);
     glow(x, 20, -32 + hop, 7, '#ffe060', 0.9);
@@ -305,6 +328,10 @@ const twhelp: Draw = (x, p, pass) => {
   for (const [bx, c] of [[-12, '#3a4a34'], [10, '#526846']] as [number, string][]) {
     line(x, [[bx, -16 + hop], [bx - 8, -8 + hop], [bx + 6, 0]], c, 8);
   }
+  // far arm (behind the body), swinging opposite the legs
+  if (p.a1 > 0) trollArm(x, -14, -34 + hop, -26, -42 + hop, -22, -52 + hop, '#3f5038', 6);
+  else if (p.a1 < 0) trollArm(x, -14, -34 + hop, -30, -30 + hop, -38, -20 + hop, '#46583c', 7);
+  else trollArm(x, -16, -35 + hop, -31 - sw * 2, -30 + hop, -34 - sw * 3, -19 + hop, '#46583c', 7);
   blob(x, [[-24, -14 + hop], [-20, -38 + hop], [4, -46 + hop], [24, -36 + hop], [26, -16 + hop], [0, -10 + hop]], vgrad(x, -46 + hop, -10 + hop, '#6c8456', '#2e3c28'));
   // mossy mane & tiny horns
   poly(x, [[-4, -42 + hop], [-10, -56 + hop], [2, -45 + hop]], '#cfc8a8');
@@ -314,8 +341,11 @@ const twhelp: Draw = (x, p, pass) => {
   // tusked grin
   poly(x, [[10, -21 + hop], [13, -27 + hop], [16, -21 + hop]], '#f4eed8');
   poly(x, [[19, -21 + hop], [22, -26 + hop], [24, -21 + hop]], '#f4eed8');
+  // near arm in front of the body
+  if (p.a1 > 0) trollArm(x, 8, -33 + hop, 18, -40 + hop, 24, -48 + hop, '#6f885a', 6.5);
+  else if (p.a1 < 0) trollArm(x, 8, -33 + hop, 24, -28 + hop, 36, -24 + hop, '#8aa86e', 7.5);
+  else trollArm(x, 8, -34 + hop, 22 + sw * 2, -28 + hop, 29 + sw * 3, -17 + hop, '#8aa86e', 7.5);
 };
-
 const tbrute: Draw = (x, p, pass) => {
   const s = Math.sin(p.ph * TAU) * p.mv;
   const up = p.a1;
@@ -326,20 +356,26 @@ const tbrute: Draw = (x, p, pass) => {
   }
   line(x, [[-16 + s * 6, -24], [-18 + s * 6, 0]], '#323c2c', 15);
   line(x, [[14 - s * 6, -24], [16 - s * 6, 0]], '#46543c', 16);
+  // far arm on the back side, swinging as it walks; raised with the club on the wind-up
+  if (up > 0) trollArm(x, -24, -66, -42, -82, -36, -102, '#3d4a34', 13);
+  else if (up < 0) trollArm(x, -24, -66, -44, -56, -58, -40, '#3d4a34', 13);
+  else trollArm(x, -24, -66, -38 - s * 4, -48, -40 - s * 9, -28, '#3d4a34', 13);
   blob(x, [[-34, -20], [-36, -64], [-14, -82], [20, -80], [34, -56], [28, -20]], vgrad(x, -82, -20, '#627252', '#263022'));
   blob(x, [[-2, -64], [2, -88], [24, -88], [30, -68], [16, -58]], vgrad(x, -88, -58, '#728460', '#34402c'));
-  // bone shoulder & heavy club
+  // bone shoulder
   poly(x, [[-28, -68], [-38, -86], [-18, -74]], '#d2ccb4');
-  const cy = up > 0 ? -98 : up < 0 ? -10 : -46;
-  const cx = up > 0 ? 22 : 44;
-  line(x, [[14, -60], [cx, cy]], '#4f5e42', 13);
-  line(x, [[cx, cy], [cx + (up < 0 ? 18 : 8), cy - (up > 0 ? 34 : -26)]], '#5c3c22', 12);
   oval(x, 12, -74, 3.2, 3, '#fff080');
   oval(x, 22, -74, 3, 3, '#fff080');
   poly(x, [[10, -64], [13, -71], [16, -64]], '#f0ead4');
   poly(x, [[20, -64], [23, -70], [26, -64]], '#f0ead4');
+  // near arm holding the heavy club
+  const cy = up > 0 ? -98 : up < 0 ? -10 : -46;
+  const cx = up > 0 ? 22 : 44;
+  if (up > 0) trollArm(x, 16, -64, 8, -84, cx, cy, '#5d6e4c', 14);
+  else if (up < 0) trollArm(x, 16, -64, 32, -50, cx, cy, '#5d6e4c', 14);
+  else trollArm(x, 16, -64, 30 + s * 3, -56, cx, cy, '#5d6e4c', 14);
+  trollClub(x, cx, cy, up > 0 ? -1.25 : up < 0 ? 0.95 : 0.55, 44, 12);
 };
-
 const thurler: Draw = (x, p, pass) => {
   const s = Math.sin(p.ph * TAU) * p.mv;
   if (pass) {
@@ -349,14 +385,28 @@ const thurler: Draw = (x, p, pass) => {
   }
   line(x, [[-12 + s * 6, -22], [-14 + s * 6, 0]], '#38403c', 12);
   line(x, [[12 - s * 6, -22], [14 - s * 6, 0]], '#4c5650', 13);
+  const wind = p.a1 > 0;
+  const thrown = p.a1 < 0;
+  // far arm
+  if (wind) trollArm(x, -16, -60, -28, -74, -12, -90, '#454e4a', 10);
+  else if (thrown) trollArm(x, -16, -60, -30, -52, -36, -38, '#454e4a', 10);
+  else trollArm(x, -16, -60, -28 - s * 3, -46, -30 - s * 7, -30, '#454e4a', 10);
   blob(x, [[-26, -20], [-28, -58], [-8, -74], [18, -72], [28, -48], [22, -20]], vgrad(x, -74, -20, '#6a746c', '#2c3230'));
   oval(x, 12, -68, 14, 13, '#7a847c');
-  // boulder held overhead on windup
-  if (p.a1 >= 0) oval(x, p.a1 > 0 ? 8 : 24, p.a1 > 0 ? -92 : -48, 14, 13, '#808892');
   oval(x, 10, -68, 2.8, 2.6, '#fff080');
   oval(x, 20, -68, 2.6, 2.6, '#fff080');
+  // near arm; both hands hold the boulder overhead on the wind-up
+  if (wind) {
+    trollArm(x, 12, -58, 30, -72, 22, -88, '#6a746c', 11);
+    oval(x, 6, -96, 14, 13, '#808892');
+    oval(x, 2, -100, 5, 4, '#9aa2ac');
+  } else if (thrown) {
+    trollArm(x, 12, -58, 28, -62, 44, -66, '#6a746c', 11);
+  } else {
+    trollArm(x, 12, -58, 26 + s * 3, -46, 32 + s * 5, -34, '#6a746c', 11);
+    oval(x, 34 + s * 5, -32, 12, 11, '#808892');
+  }
 };
-
 const owarg: Draw = (x, p, pass) => {
   if (pass) {
     glow(x, 24, -28, 7, '#ff6a2a', 0.95);
@@ -401,21 +451,27 @@ const trollboss: Draw = (x, p, pass) => {
   // Colossal Grimjaw the Bridge-Breaker
   line(x, [[-34 + s * 12, -48], [-38 + s * 12, 0]], '#2c3828', 28);
   line(x, [[30 - s * 12, -48], [34 - s * 12, 0]], '#42523a', 30);
+  for (const k of [-1, 1]) blob(x, [[-38 + s * 12 * -k - 22 + (k > 0 ? 68 : 0), -10], [-38 + s * 12 * -k + 24 + (k > 0 ? 68 : 0), -10], [-38 + (k > 0 ? 68 : 0) + 28, 0], [-38 + (k > 0 ? 68 : 0) - 24, 1]], k < 0 ? '#2c3828' : '#42523a');
+  // far arm behind the body: swings while walking, raised on the wind-up, flung forward on the strike
+  if (up > 0) trollArm(x, -50, -132, -82, -158, -70, -196, '#34422e', 24);
+  else if (up < 0) trollArm(x, -50, -132, -86, -112, -108, -80, '#34422e', 24);
+  else trollArm(x, -50, -132, -76 - s * 8, -98, -80 - s * 16, -60, '#34422e', 24);
   blob(x, [[-66, -40], [-72, -124], [-28, -164], [38, -160], [68, -110], [54, -40]], vgrad(x, -164, -40, '#607450', '#242e20'));
   blob(x, [[-10, -130], [-2, -178], [46, -176], [56, -136], [28, -118]], vgrad(x, -178, -118, '#72885e', '#323e2a'));
   // bone crown & tusks
   for (const hx of [-2, 16, 36]) poly(x, [[hx - 6, -172], [hx, -200], [hx + 6, -172]], '#dcd6be');
   poly(x, [[14, -126], [19, -142], [24, -126]], '#f4eed8');
   poly(x, [[36, -126], [41, -140], [46, -126]], '#f4eed8');
-  // giant spiked bridge-timber club
-  const cy = up > 0 ? -196 : up < 0 ? -18 : -88;
-  const cx = up > 0 ? 44 : 84;
-  line(x, [[26, -118], [cx, cy]], '#4a5c3e', 24);
-  line(x, [[cx, cy], [cx + (up < 0 ? 36 : 16), cy - (up > 0 ? 64 : -48)]], '#58381e', 22);
   oval(x, 16, -148, 5, 4.5, '#fff080');
   oval(x, 38, -148, 4.8, 4.5, '#fff080');
+  // near arm gripping the giant spiked bridge-timber club
+  const cy = up > 0 ? -196 : up < 0 ? -18 : -88;
+  const cx = up > 0 ? 44 : 84;
+  if (up > 0) trollArm(x, 40, -128, 22, -164, cx, cy, '#566a48', 26);
+  else if (up < 0) trollArm(x, 40, -128, 66, -104, cx, cy, '#566a48', 26);
+  else trollArm(x, 40, -128, 62 + s * 4, -110, cx, cy, '#566a48', 26);
+  trollClub(x, cx, cy, up > 0 ? -1.3 : up < 0 ? 0.9 : 0.5, 92, 22);
 };
-
 export const CREATURES: Record<string, Creature> = {
   bat: { w: 110, h: 90, fx: 52, fy: 72, rim: '#a8a0ff', draw: bat },
   crawler: { w: 124, h: 92, fx: 58, fy: 82, rim: '#9ac0ff', draw: crawler },

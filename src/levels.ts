@@ -102,7 +102,7 @@ function spaceFoes(L: LevelDef): LevelDef {
     }
     return out;
   };
-  const MIN = 124;
+  const MIN = 158;
   const zone = (x: number): boolean => x < 1220 || L.checkpoints.some((c) => Math.abs(x - c) < 290);
   const sep = (i: number, x: number, y: number): number => {
     let m = 1e9;
@@ -229,6 +229,145 @@ function spaceFoes(L: LevelDef): LevelDef {
     if (kind === 'plat' && pick.y != null) L.foes[bestI][2] = pick.y;
     const after = emptyGap().gap;
     if (after >= gap - 10) { L.foes[bestI] = before; break; }
+  }
+
+  // Repair pass: anything still in a quiet zone, or closer than MIN to a neighbour, moves to the open spot
+  // that leaves the most room (never below 140px), trying its own kind of perch first and then the others.
+  const allSlots = (): { x: number; y?: number; k: Kind }[] => {
+    const out: { x: number; y?: number; k: Kind }[] = [];
+    for (const k of ['ground', 'plat', 'fly'] as Kind[]) for (const c of slots(k)) out.push({ ...c, k });
+    return out;
+  };
+  const failed = new Set<number>();
+  for (let round = 0; round < 60; round++) {
+    const i = L.foes.findIndex((_, k) => violating(k) && !failed.has(k));
+    if (i < 0) break;
+    const f = L.foes[i];
+    const before = problems();
+    const beforeSep = sep(i, f[1], fy(f));
+    let best: { x: number; y?: number; k: Kind } | null = null;
+    let bestD = -1;
+    for (const c of allSlots()) {
+      if (zone(c.x)) continue;
+      if (kinds[i] === 'fly' && c.k !== 'fly') continue;
+      if (kinds[i] !== 'fly' && c.k === 'fly') continue;
+      const y = c.k === 'ground' ? floor(c.x) : c.k === 'plat' && c.y != null ? c.y : fy(f);
+      const d = sep(i, c.x, y);
+      const bias = c.k === kinds[i] ? 0 : 12;
+      if (d - bias > bestD) { bestD = d - bias; best = c; }
+    }
+    if (!best) break;
+    const save = [...f] as [FoeType, number, number?];
+    const saveK = kinds[i];
+    f[1] = best.x;
+    if (best.k === 'plat') f[2] = best.y;
+    else if (best.k === 'ground') delete f[2];
+    kinds[i] = best.k;
+    const after = problems();
+    const nowSep = sep(i, f[1], fy(f));
+    if (after > before || (after === before && nowSep <= beforeSep + 1) || nowSep < 140) {
+      L.foes[i] = save;
+      kinds[i] = saveK;
+      failed.add(i);
+      continue;
+    }
+    failed.clear();
+  }
+  // Still crowded: relocate a neighbour that hems the offender in, then try the offender again.
+  for (let round = 0; round < 12; round++) {
+    const i = L.foes.findIndex((_, k) => violating(k));
+    if (i < 0) break;
+    const before = problems();
+    const snap = snapshot();
+    let done = false;
+    const near = L.foes.map((_, k) => k).filter((k) => k !== i).sort((a, b) => Math.hypot(L.foes[a][1] - L.foes[i][1], fy(L.foes[a]) - fy(L.foes[i])) - Math.hypot(L.foes[b][1] - L.foes[i][1], fy(L.foes[b]) - fy(L.foes[i]))).slice(0, 5);
+    for (const j of near) {
+      const s0 = snapshot();
+      // move neighbour j to the open slot farthest from everyone else
+      let best: { x: number; y?: number; k: Kind } | null = null;
+      let bestD = -1;
+      for (const c of allSlots()) {
+        if (zone(c.x)) continue;
+        if ((kinds[j] === 'fly') !== (c.k === 'fly')) continue;
+        const y = c.k === 'ground' ? floor(c.x) : c.k === 'plat' && c.y != null ? c.y : fy(L.foes[j]);
+        const d = sep(j, c.x, y);
+        if (d > bestD) { bestD = d; best = c; }
+      }
+      if (best && bestD >= 140) {
+        L.foes[j][1] = best.x;
+        if (best.k === 'plat') L.foes[j][2] = best.y;
+        else if (best.k === 'ground') delete L.foes[j][2];
+        kinds[j] = best.k;
+        // now the offender
+        let b2: { x: number; y?: number; k: Kind } | null = null;
+        let d2 = -1;
+        for (const c of allSlots()) {
+          if (zone(c.x)) continue;
+          if ((kinds[i] === 'fly') !== (c.k === 'fly')) continue;
+          const y = c.k === 'ground' ? floor(c.x) : c.k === 'plat' && c.y != null ? c.y : fy(L.foes[i]);
+          const d = sep(i, c.x, y);
+          if (d > d2) { d2 = d; b2 = c; }
+        }
+        if (b2 && d2 >= 140) {
+          L.foes[i][1] = b2.x;
+          if (b2.k === 'plat') L.foes[i][2] = b2.y;
+          else if (b2.k === 'ground') delete L.foes[i][2];
+          kinds[i] = b2.k;
+        }
+        if (problems() < before) { done = true; break; }
+      }
+      restore(s0);
+    }
+    if (!done) { restore(snap); break; }
+  }
+  // Last resort for a crowded level: pick well-spread open spots from scratch and give each enemy the
+  // nearest one of a compatible perch kind, if that beats the current layout.
+  if (problems() > 0) {
+    const nFly = kinds.filter((k) => k === 'fly').length;
+    const cands = allSlots().filter((c) => !zone(c.x) && (nFly > 0 || c.k !== 'fly') && !(c.k === 'ground' && L.thorns.some(([tx, tw, ty]) => c.x > tx - 30 && c.x < tx + tw + 30 && Math.abs(ty - floor(c.x)) < 2)));
+    const cy = (c: { x: number; y?: number; k: Kind }, f: [FoeType, number, number?]): number => c.k === 'ground' ? floor(c.x) : c.k === 'plat' && c.y != null ? c.y : fy(f);
+    const picked: { x: number; y?: number; k: Kind }[] = [];
+    const py = (c: { x: number; y?: number; k: Kind }): number => c.k === 'ground' ? floor(c.x) : c.y ?? 0;
+    while (picked.length < L.foes.length && cands.length) {
+      let best: { x: number; y?: number; k: Kind } | null = null;
+      let bd = -1;
+      for (const c of cands) {
+        const d = picked.length ? Math.min(...picked.map((q) => Math.hypot(q.x - c.x, py(q) - py(c)))) : Math.min(c.x - 1220, L.exit - c.x) + 400;
+        if (d > bd) { bd = d; best = c; }
+      }
+      if (!best) break;
+      picked.push(best);
+      cands.splice(cands.indexOf(best), 1);
+    }
+    if (picked.length === L.foes.length) {
+      const snap = snapshot();
+      const before = problems();
+      const beforeMin = Math.min(...L.foes.map((f, i) => sep(i, f[1], fy(f))));
+      const free = [...picked];
+      const order = L.foes.map((_, i) => i).sort((a, b) => L.foes[a][1] - L.foes[b][1]);
+      for (const i of order) {
+        const f = L.foes[i];
+        const fly = kinds[i] === 'fly';
+        let bi = -1;
+        let bd = 1e9;
+        free.forEach((c, k) => {
+          if ((c.k === 'fly') !== fly) return;
+          const d = Math.hypot(c.x - f[1], cy(c, f) - fy(f)) + (c.k === kinds[i] ? 0 : 60);
+          if (d < bd) { bd = d; bi = k; }
+        });
+        if (bi < 0) continue;
+        const c = free.splice(bi, 1)[0];
+        f[1] = c.x;
+        if (c.k === 'plat') f[2] = c.y;
+        else if (c.k === 'ground') delete f[2];
+        kinds[i] = c.k;
+      }
+      const afterMin = Math.min(...L.foes.map((f, i) => sep(i, f[1], fy(f))));;;
+      const zonesAfter = L.foes.filter((f) => zone(f[1])).length;
+      const zonesBefore = snap.f.filter((f) => zone(f[1])).length;
+      const better = zonesAfter === 0 && (zonesBefore > 0 || problems() < before);
+      if (!better || afterMin < 140 || (zonesBefore === 0 && afterMin < beforeMin)) restore(snap);
+    }
   }
   return L;
 }
@@ -498,7 +637,7 @@ function reinforce(L: LevelDef, extra: number): void {
   const bad = (i: number): boolean => {
     const f = L.foes[i];
     if (f[1] < 1220 || L.checkpoints.some((c) => Math.abs(f[1] - c) < 290)) return true;
-    return L.foes.some((o, k) => k !== i && Math.hypot(o[1] - f[1], (o[2] ?? floor(o[1])) - (f[2] ?? floor(f[1]))) < 124);
+    return L.foes.some((o, k) => k !== i && Math.hypot(o[1] - f[1], (o[2] ?? floor(o[1])) - (f[2] ?? floor(f[1]))) < 158);
   };
   for (let guard = 0; guard < extra + 2; guard++) {
     const idx = L.foes.findIndex((_, i) => bad(i));
@@ -532,10 +671,30 @@ function addShardChests(L: LevelDef, world: number): void {
   }
 }
 
+/** Break runs of three or more identical enemies in a row by swapping types with a later enemy of the same perch kind. */
+function mixTypes(L: LevelDef): void {
+  const flyers = new Set<string>(['sprite', 'bat', 'thorn', 'pixie', 'ehawk']);
+  const kind = (f: [FoeType, number, number?]): string => flyers.has(f[0]) ? 'fly' : 'walk';
+  const order = L.foes.map((_, i) => i).sort((a, b) => L.foes[a][1] - L.foes[b][1]);
+  for (let k = 2; k < order.length; k++) {
+    const a = L.foes[order[k]][0];
+    if (a !== L.foes[order[k - 1]][0] || a !== L.foes[order[k - 2]][0]) continue;
+    // swap with the nearest later enemy of another type on the same kind of perch
+    let j = -1;
+    for (let m = k + 1; m < order.length && j < 0; m++) if (L.foes[order[m]][0] !== a && kind(L.foes[order[m]]) === kind(L.foes[order[k]])) j = m;
+    for (let m = k - 3; m >= 0 && j < 0; m--) if (L.foes[order[m]][0] !== a && kind(L.foes[order[m]]) === kind(L.foes[order[k]])) j = m;
+    if (j < 0) continue;
+    const t = L.foes[order[k]][0];
+    L.foes[order[k]][0] = L.foes[order[j]][0];
+    L.foes[order[j]][0] = t;
+  }
+}
+
 LEVELS.forEach((L, i) => {
   if (BOSS_IDX.has(i)) return;
   const world = worldIdx(i);
   if (world >= 1) reinforce(L, world >= 3 ? 3 : 2);
   spaceFoes(L);
+  mixTypes(L);
   addShardChests(L, world);
 });

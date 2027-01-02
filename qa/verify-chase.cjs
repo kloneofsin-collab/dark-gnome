@@ -245,6 +245,139 @@ const ok = (name, v, extra = '') => { console.log((v ? 'PASS ' : 'FAIL ') + name
   const badSoak = soak.filter((r) => r.issues.length);
   ok('no enemy ends up below the world, off its surface, or inside geometry in any level', badSoak.length === 0, badSoak.length ? JSON.stringify(badSoak) : soak.length + ' levels, 40s each');
 
+  // 5. Spawn spacing from the level data: no clumps, nothing on the opening stretch or beside a checkpoint.
+  const spacing = await p.evaluate(() => {
+    const bad = [];
+    let minD = 1e9;
+    __dg.LEVELS.forEach((L, li) => {
+      if (L.foes.length <= 1) return;
+      const floor = (x) => { let best = 9999; for (const g of L.ground) if (x >= g[0] && x <= g[1]) best = Math.min(best, g[2]); return best < 9000 ? best : L.ground[0][2]; };
+      const fs = L.foes.map((f) => ({ t: f[0], x: f[1], y: f[2] ?? floor(f[1]) }));
+      for (let a = 0; a < fs.length; a++) for (let c = a + 1; c < fs.length; c++) {
+        const d = Math.hypot(fs[a].x - fs[c].x, fs[a].y - fs[c].y);
+        minD = Math.min(minD, d);
+        if (d < 145) bad.push('L' + (li + 1) + ' ' + fs[a].t + '~' + fs[c].t + ' ' + Math.round(d));
+      }
+      for (const f of fs) {
+        if (f.x < 1200) bad.push('L' + (li + 1) + ' ' + f.t + ' at start @' + f.x);
+        for (const cp of L.checkpoints) if (Math.abs(f.x - cp) < 270) bad.push('L' + (li + 1) + ' ' + f.t + ' by checkpoint ' + cp);
+      }
+      const xs = fs.map((f) => f.x).sort((a, b) => a - b);
+      for (let k = 1; k < xs.length; k++) {
+        const mid = (xs[k] + xs[k - 1]) / 2;
+        if (L.checkpoints.some((c) => mid > c - 520 && mid < c + 520)) continue;
+        if (xs[k] - xs[k - 1] > 800) bad.push('L' + (li + 1) + ' empty stretch ' + Math.round(xs[k] - xs[k - 1]) + ' @' + xs[k - 1]);
+      }
+    });
+    return { bad, minD: Math.round(minD) };
+  });
+  ok('enemy spawns keep minimum spacing, no clumps, none at the start or checkpoints, no long empty stretches', spacing.bad.length === 0, 'closest pair ' + spacing.minD + 'px' + (spacing.bad.length ? '; ' + spacing.bad.join(', ') : ''));
+
+  // 6. Petrified ground enemy at a pit edge falls in as a statue and dies; one on solid ground stays; an awake one turns around.
+  await load(0);
+  const stonePit = await p.evaluate(() => {
+    const s = __dg.play();
+    s.paused = true;
+    s.foes.forEach((f) => { f.spr.destroy(); f.dead = true; });
+    s.foes = [];
+    const gi = s.L.ground.findIndex((g, i) => s.L.ground[i + 1] && s.L.ground[i + 1][0] - g[1] > 80);
+    const edge = s.L.ground[gi][1];
+    const f = s.spawn('scout', edge - 14);
+    s.p.x = Math.max(200, edge - 600); s.p.inv = 999;
+    s.petrify(f, false);
+    const kills0 = __dg.G.run.kills;
+    let maxY = f.y;
+    for (let i = 0; i < 60 * 5 && !f.dead; i++) { s.p.hp = 999; s.step(1 / 60); maxY = Math.max(maxY, f.y); }
+    const fell = f.dead && maxY > 900;
+    const killCounted = __dg.G.run.kills > kills0;
+    const g = s.spawn('scout', edge - 220);
+    s.petrify(g, false);
+    const gx = g.x, gy = g.y;
+    for (let i = 0; i < 60 * 2; i++) { s.p.hp = 999; s.step(1 / 60); }
+    const solidStays = !g.dead && g.stone > 0 && Math.hypot(g.x - gx, g.y - gy) < 2;
+    const a = s.spawn('scout', edge - 30);
+    a.dir = 1; a.seen = true;
+    s.p.x = edge + 520; s.p.y = s.floorAt(s.p.x, 0);
+    let awakeFell = false, turned = false;
+    for (let i = 0; i < 60 * 4; i++) { s.p.hp = 999; s.step(1 / 60); if (a.y > 900 || a.dead) awakeFell = true; if (a.dir === -1) turned = true; }
+    s.paused = false;
+    return { edge, fell, killCounted, maxY: Math.round(maxY), solidStays, awakeFell, turned };
+  });
+  ok('petrified ground enemy at a pit edge falls in and dies, petrified enemy on solid ground stays, awake enemy turns around', stonePit.fell && stonePit.killCounted && stonePit.solidStays && !stonePit.awakeFell && stonePit.turned, JSON.stringify(stonePit));
+
+  // 7. Attack-slot cap, ranged spacing, chase separation, stuck detector: every level, 30s, player touring.
+  const ai = [];
+  for (let lv = 0; lv < 49; lv++) {
+    await load(lv);
+    ai.push(await p.evaluate(() => {
+      const s = __dg.play();
+      s.paused = true;
+      const L = s.L;
+      const hist = new Map();
+      const stuck = [];
+      let maxBusy = 0, closeFrames = 0, samples = 0, rangedNear = 0, rangedTotal = 0, flankFrames = 0;
+      for (let i = 0; i < 60 * 30; i++) {
+        const q = s.p;
+        q.hp = 9999;
+        const dir = i % 900 < 600 ? 1 : -1;
+        __dg.input.setTouch(new Set(i % 50 < 2 ? [dir > 0 ? 'right' : 'left', 'jump'] : [dir > 0 ? 'right' : 'left']));
+        if (q.x > L.length - 260) q.x = 300;
+        q.x = Math.max(200, q.x + dir * 3.2);
+        if (q.ground) q.y = s.floorAt(q.x, q.y);
+        s.step(1 / 60);
+        if (i % 6) continue;
+        samples++;
+        const live = s.foes.filter((f) => !f.dead && f.d.ai !== 'boss');
+        const busy = live.filter((f) => f.stone <= 0 && (f.st === 'wind' || f.st === 'hit') && Math.abs(f.x - q.x) < 760).length;
+        maxBusy = Math.max(maxBusy, busy);
+        const walkers = live.filter((f) => !f.air && f.stone <= 0 && !(f.d.ai === 'fly' || f.d.ai === 'flyshoot'));
+        let close = false;
+        for (let a = 0; a < walkers.length; a++) for (let c = a + 1; c < walkers.length; c++) {
+          if (Math.abs(walkers[a].y - walkers[c].y) > 12) continue;
+          if (Math.abs(walkers[a].x - walkers[c].x) < 36) close = true;
+        }
+        if (close) closeFrames++;
+        if (live.some((f) => f.flank)) flankFrames++;
+        for (const f of live) {
+          const wings = f.d.ai === 'fly' || f.d.ai === 'flyshoot';
+          const ranged = f.d.ai === 'lob' || f.d.ai === 'aim' || f.d.ai === 'fan';
+          const ddx = Math.abs(q.x - f.x);
+          if (ranged && f.stone <= 0 && f.seen && Math.abs(f.y - q.y) < 36 && f.pitAway === 0) {
+            rangedTotal++;
+            if (ddx < 110) rangedNear++;
+          }
+          const hunting = f.seen && f.lost < 3.2;
+          let wants = true;
+          if (hunting) {
+            if (wings) wants = ddx > (f.d.ai === 'fly' ? 190 : 300);
+            else if (ranged) wants = ddx < 210 || ddx > f.d.range * 0.78 || Math.abs(q.y - f.y) > 36;
+            else wants = ddx > f.d.range * 0.62 || Math.abs(q.y - f.y) > 36;
+          }
+          if (f.d.ai === 'hop') wants = false;
+          const eligible = wants && f.st === 'walk' && f.stone <= 0 && f.daze <= 0 && !f.air && f.edge <= 0 && f.wait <= 0 && ddx < 1300;
+          let h = hist.get(f);
+          if (!h) { h = { x: f.x, y: f.y, t: 0 }; hist.set(f, h); }
+          if (!eligible) { h.x = f.x; h.y = f.y; h.t = 0; continue; }
+          h.t += 0.1;
+          if (Math.hypot(f.x - h.x, f.y - h.y) > 10) { h.x = f.x; h.y = f.y; h.t = 0; continue; }
+          if (h.t > 2.0) { stuck.push(f.t + '@' + Math.round(f.x) + ',' + Math.round(f.y)); h.t = 0; }
+        }
+      }
+      __dg.input.setTouch(new Set());
+      s.paused = false;
+      return { level: s.level + 1, maxBusy, closeShare: +(closeFrames / samples).toFixed(3), stuck: stuck.slice(0, 4), nStuck: stuck.length, rangedNear, rangedTotal, flankFrames };
+    }));
+  }
+  const busyBad = ai.filter((r) => r.maxBusy > 3);
+  ok('at most 3 enemies attack at once in every level', busyBad.length === 0, busyBad.length ? JSON.stringify(busyBad.map((r) => 'L' + r.level + ':' + r.maxBusy)) : 'max ' + Math.max(...ai.map((r) => r.maxBusy)));
+  const rNear = ai.reduce((a, r) => a + r.rangedNear, 0), rTot = ai.reduce((a, r) => a + r.rangedTotal, 0);
+  ok('ranged enemies keep their distance from the player', rTot > 0 && rNear / rTot < 0.15, 'within 110px ' + rNear + ' of ' + rTot + ' samples');
+  const pile = ai.filter((r) => r.closeShare > 0.08);
+  ok('chasing walkers do not stack on top of each other', pile.length === 0, pile.length ? JSON.stringify(pile.map((r) => 'L' + r.level + ':' + r.closeShare)) : 'worst share ' + Math.max(...ai.map((r) => r.closeShare)));
+  const stuckBad = ai.filter((r) => r.nStuck > 0);
+  ok('no walking or chasing enemy makes near-zero progress for more than 2s in any level', stuckBad.length === 0, stuckBad.length ? JSON.stringify(stuckBad.map((r) => 'L' + r.level + ' ' + r.stuck.join(' '))) : '49 levels, 30s each');
+  console.log('flank samples', ai.reduce((a, r) => a + r.flankFrames, 0));
+
   ok('no console errors', errs.length === 0, errs.join(' | ').slice(0, 500));
   await b.close();
   if (srv) process.kill(-srv.pid);

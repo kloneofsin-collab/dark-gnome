@@ -262,7 +262,8 @@ function folk(x: C, o: Folk, p: Pose, pass: number): void {
     }
   }
   // far arm
-  if (!o.shield) {
+  // Shield bearers still have a far arm: it shows on the back side, opposite the shield.
+  {
     const h2 = arm(5 * B, sy + 4, p.a2, false);
     if (o.far) {
       x.save();

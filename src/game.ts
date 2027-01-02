@@ -47,7 +47,20 @@ export interface Foe {
   retreat: number;
   pitAway: number;
   pitEdge: number;
+  /** Anti-stuck: anchor x, seconds spent trying to move without progress, and a forced turn. */
+  stuckT: number;
+  stuckX: number;
+  unstickT: number;
+  unstickDir: number;
+  /** Petrified and dropping into a pit. */
+  stoneFall: boolean;
+  /** Seconds left of a dodge hop over a low orb. */
+  dodge: number;
+  dodgeCd: number;
+  /** Flanking: direction from the player to the side this chaser is circling toward (0 = not flanking). */
+  flank: number;
 }
+
 interface Slab { a: number; b: number; y: number; solid: boolean; main: boolean }
 
 /** Every jump is a full jump, however short the tap: 200px, then another 150px in the air. */
@@ -421,7 +434,7 @@ export class Play extends Phaser.Scene {
     const spr = this.add.sprite(x, gy, t, 'walk0').setOrigin(inf.ox, inf.oy).setScale(SPRITE_SCALE).setDepth(boss ? 13.5 : 14);
     const w = worldOf(this.level);
     const hp = Math.round(d.hp * (boss ? 1.2 : (1.25 + Math.min(this.level, 23) * 0.19 + Math.max(0, this.level - 23) * 0.14) * (1 + w * 0.05)));
-    const f: Foe = { t, d, spr, x, y: gy, hp, max: hp, dir: -1, st: 'walk', tm: 0, cd: 0.6 + Math.random() * 0.6, stone: 0, cursed: false, flash: 0, x0, x1, ph: Math.random(), home: gy, slow: 0, dead: false, vx: 0, vy: 0, hitDone: false, seen: false, phase: 1, lastAtk: '', blink: 0, lag: hp, daze: 0, wait: 0, man: '', manT: 0, fly: 0, ax: x, ay: gy, dipWait: 0, air: false, leaveY: gy, edge: 0, edgePlan: null, edgeCd: 0, lost: 0, hopCd: 0.5 + Math.random(), safeX: x, safeY: gy, dipHits: 0, retreat: 0, pitAway: 0, pitEdge: 0 };
+    const f: Foe = { t, d, spr, x, y: gy, hp, max: hp, dir: -1, st: 'walk', tm: 0, cd: 0.6 + Math.random() * 0.6, stone: 0, cursed: false, flash: 0, x0, x1, ph: Math.random(), home: gy, slow: 0, dead: false, vx: 0, vy: 0, hitDone: false, seen: false, phase: 1, lastAtk: '', blink: 0, lag: hp, daze: 0, wait: 0, man: '', manT: 0, fly: 0, ax: x, ay: gy, dipWait: 0, air: false, leaveY: gy, edge: 0, edgePlan: null, edgeCd: 0, lost: 0, hopCd: 0.5 + Math.random(), safeX: x, safeY: gy, dipHits: 0, retreat: 0, pitAway: 0, pitEdge: 0, stuckT: 0, stuckX: x, unstickT: 0, unstickDir: 0, stoneFall: false, dodge: 0, dodgeCd: 1 + Math.random(), flank: 0 };
     if (t === 'lurker') { f.st = 'sleep'; f.dir = 1; }
     if (boss) { this.boss = f; f.st = 'intro'; f.tm = 1.6; }
     this.foes.push(f);
@@ -621,7 +634,8 @@ export class Play extends Phaser.Scene {
   }
 
   private wake(f: Foe): void {
-    f.st = 'wind';
+    const busy = this.foes.filter((o) => !o.dead && o.stone <= 0 && (o.st === 'wind' || o.st === 'hit') && Math.abs(o.x - this.p.x) < 760).length;
+    f.st = busy >= 3 ? 'walk' : 'wind';
     f.tm = 0.65;
     f.seen = true;
     sfx('warn');
@@ -798,6 +812,7 @@ export class Play extends Phaser.Scene {
       G.run.time += dt;
       if (this.over !== 'dead') this.stepPlayer(dt);
       for (const f of this.foes) if (!f.dead) this.stepFoe(f, dt);
+      this.capAttackers();
       this.foes = this.foes.filter((f) => !f.dead);
       this.stepOrbs(dt);
       this.stepCurses(dt);
@@ -1144,11 +1159,17 @@ export class Play extends Phaser.Scene {
       if (o === f || o.dead || o.air || this.wings(o) || o.d.ai === 'boss') continue;
       if (Math.abs(o.y - f.y) > 12) continue;
       const d = f.x - o.x;
-      if (Math.abs(d) < 44) {
-        const push = (44 - Math.abs(d)) * 0.5 * (d === 0 ? (f.ph > 0.5 ? 1 : -1) : Math.sign(d));
+      if (Math.abs(d) < 84) {
+        const push = (84 - Math.abs(d)) * 0.5 * (d === 0 ? (f.ph > 0.5 ? 1 : -1) : Math.sign(d));
         const nx = f.x + push;
         const q = this.surfaceOf(f);
         if (q && nx > q.a + 6 && nx < q.b - 6) f.x = nx;
+        else if (!o.stone) {
+          // This one is pinned at an edge: shove the neighbour the other way instead.
+          const ox = o.x - push;
+          const oq = this.surfaceOf(o);
+          if (oq && ox > oq.a + 6 && ox < oq.b - 6) o.x = ox;
+        }
       }
     }
   }
@@ -1171,6 +1192,58 @@ export class Play extends Phaser.Scene {
     return null;
   }
 
+
+  /** Where a petrified ground foe stands relative to a pit: 0 solid, 2 unsupported over a pit, or the direction of a pit edge it is balanced on. */
+  private stonePitDir(f: Foe): number {
+    const on = this.slabs.filter((q) => f.x >= q.a - 1 && f.x <= q.b + 1 && Math.abs(q.y - f.y) < 12);
+    if (!on.length) {
+      const floorHere = this.slabs.some((q) => f.x >= q.a - 2 && f.x <= q.b + 2 && q.y >= f.y - 6);
+      return floorHere ? 0 : 2;
+    }
+    for (const q of on) {
+      for (const dir of [-1, 1]) {
+        const edge = dir > 0 ? q.b : q.a;
+        if (Math.abs(f.x - edge) > 28) continue;
+        const x = edge + dir * 20;
+        const same = this.slabs.some((s) => x >= s.a - 2 && x <= s.b + 2 && Math.abs(s.y - q.y) < 10);
+        if (same) continue;
+        if (!this.below(x, q.y)) return dir;
+      }
+    }
+    return 0;
+  }
+
+  /** Petrified statue over a pit or balanced on its edge: slide off and fall, shattering at the bottom. */
+  private stepStoneFall(f: Foe, dt: number): boolean {
+    if (!f.stoneFall) {
+      const d = this.stonePitDir(f);
+      if (d === 0) return false;
+      f.stoneFall = true;
+      f.vx = d === 2 ? 0 : d * 70;
+      f.vy = 0;
+      f.air = true;
+      f.leaveY = f.y;
+    }
+    f.vy += 2000 * dt;
+    const oldY = f.y;
+    f.x += f.vx * dt;
+    f.y += f.vy * dt;
+    if (f.vy >= 0) {
+      let on: Slab | null = null;
+      for (const q of this.slabs) if (f.x + 8 > q.a && f.x - 8 < q.b && oldY <= q.y + 6 && f.y >= q.y && q.y > f.leaveY + 8 && (!on || q.y < on.y)) on = q;
+      if (on) {
+        f.y = on.y; f.home = on.y; f.vy = 0; f.vx = 0; f.air = false; f.stoneFall = false; f.spr.setAngle(0);
+        return true;
+      }
+    }
+    if (f.y > 980) {
+      this.kill(f);
+      return true;
+    }
+    f.spr.setPosition(f.x, f.y).setAngle(f.spr.angle + f.vx * dt * 0.4);
+    return true;
+  }
+
   private stepFoe(f: Foe, dt: number): void {
     const p = this.p;
     f.flash -= dt;
@@ -1182,6 +1255,7 @@ export class Play extends Phaser.Scene {
         f.stone -= dt;
         if (f.air) this.stepAir(f, dt);
         else if (f.d.ai === 'fly' || f.d.ai === 'flyshoot') { if (!this.hasFloor(f.x)) { f.y += 420 * dt; if (f.y > 1020) { f.dead = true; f.spr.destroy(); return; } } else { const fl = this.floorAt(f.x, 1); if (f.y < fl) f.y = Math.min(fl, f.y + 380 * dt); } }
+        else if (this.stepStoneFall(f, dt)) { if (f.dead) return; }
         else if (f.y < f.home) f.y = Math.min(f.home, f.y + 620 * dt);
         if (f.stone <= 0) { f.cursed = false; f.cd = 0.9; f.daze = 0.7; if (f.st !== 'sleep') f.st = 'walk'; }
       } else if (f.daze > 0) f.daze -= dt;
@@ -1190,7 +1264,7 @@ export class Play extends Phaser.Scene {
     if (f.stone > 0) {
       f.stone -= dt;
       if (f.air) this.stepAir(f, dt);
-      else if (f.d.ai !== 'fly' && f.d.ai !== 'flyshoot') { if (f.y < f.home) f.y = Math.min(f.home, f.y + 620 * dt); }
+      else if (f.d.ai !== 'fly' && f.d.ai !== 'flyshoot') { if (!this.stepStoneFall(f, dt) && f.y < f.home) f.y = Math.min(f.home, f.y + 620 * dt); if (f.dead) return; }
       else { if (!this.hasFloor(f.x)) { f.y += 420 * dt; if (f.y > 1020) { f.dead = true; f.spr.destroy(); return; } } else { const fl = this.floorAt(f.x, 1); if (f.y < fl) f.y = Math.min(fl, f.y + 380 * dt); } }
       f.spr.setPosition(f.x + (f.stone < 1 ? Math.sin(this.clock * 60) * 1.8 : 0), f.y);
       if (f.stone <= 0) { this.burst('stone', f.x, f.y - f.d.h / 2, 8); f.cursed = false; f.cd = 0.9; f.daze = 0.7; f.vx = 0; f.vy = 0; if (f.st !== 'sleep') f.st = 'walk'; } else {
@@ -1198,6 +1272,12 @@ export class Play extends Phaser.Scene {
         else f.spr.clearTint();
         return;
       }
+    }
+    if (f.stoneFall && f.stone <= 0) {
+      this.stepStoneFall(f, dt);
+      if (f.dead) return;
+      if (f.stoneFall) { this.paint(f); return; }
+      f.spr.setAngle(0);
     }
     const dx = p.x - f.x;
     const ax = Math.abs(dx);
@@ -1258,12 +1338,44 @@ export class Play extends Phaser.Scene {
         const ranged = ai === 'lob' || ai === 'aim' || ai === 'fan';
         if (wings) mv = ax > (ai === 'fly' ? 190 : 300) ? 1 : 0;
         else if (ai === 'hop') mv = 0;
-        else if (ranged) mv = ax < 150 ? -1 : ax > D.range * 0.72 ? 1 : 0;
+        else if (ranged) mv = ax < 210 ? -1 : ax > D.range * 0.78 ? 1 : 0;
         else mv = ax > D.range * 0.62 ? 1 : 0;
+        // Flank: a chaser stuck behind a nearer ally on the same side circles to the player's other side when there is room.
+        if (!wings && ai !== 'hop' && !ranged && mv > 0 && f.unstickT <= 0) {
+          const side = dx < 0 ? -1 : 1;
+          const blocked = this.foes.some((o) => o !== f && !o.dead && o.stone <= 0 && !this.wings(o) && Math.abs(o.y - f.y) < 14 && (o.x - f.x) * side > 8 && (o.x - f.x) * side < 90 && (p.x - o.x) * side > 0);
+          if (blocked) {
+            const behind = p.x + side * 150;
+            const room = this.slabs.some((q) => behind >= q.a + 10 && behind <= q.b - 10 && Math.abs(q.y - f.y) < 80);
+            if (room && ax < 420) { f.dir = side; mv = 1; }
+          }
+        }
+        if (f.flank !== 0 && !wings && ai !== 'hop' && !ranged) {
+          // Committed to flanking: keep going until on the far side of the player.
+          if ((f.x - p.x) * f.flank > 110 || Math.abs(dy) > 36 || f.pitAway !== 0) f.flank = 0;
+          else { f.dir = f.flank; mv = 1; }
+        } else if (!wings && ai !== 'hop' && !ranged && f.ph > 0.5 && ax > 60 && ax < 380 && Math.abs(dy) < 36 && f.unstickT <= 0 && f.pitAway === 0) {
+          const side = dx < 0 ? -1 : 1;
+          const mates = this.foes.filter((o) => o !== f && !o.dead && o.stone <= 0 && !this.wings(o) && o.seen && Math.abs(o.y - f.y) < 14 && (p.x - o.x) * side > 0 && Math.abs(p.x - o.x) < 460).length;
+          const far = p.x + side * 150;
+          const q = this.surfaceOf(f);
+          if (mates >= 1 && q && far > q.a + 12 && far < q.b - 12) { f.flank = side; mv = 1; }
+        }
+        // A forced turn never drives a foe back toward a pit it just turned away from.
+        if (f.unstickT > 0 && f.pitAway !== 0 && f.unstickDir !== f.pitAway) f.unstickT = 0;
+        if (f.unstickT > 0) { f.dir = f.unstickDir; if (mv === 0 && ai !== 'hop') mv = 0.7; }
         // The player is on another surface: keep moving toward them so the edge can be stepped off.
         if (!wings && ai !== 'hop' && Math.abs(dy) > 36 && mv === 0 && ax > 8) mv = ranged && ax < 150 ? -1 : 1;
         const onLine = wings || ranged || Math.abs(dy) < (ai === 'hop' ? 210 : 130);
-        if (sees && f.cd <= 0 && ax < D.range && onLine) { f.st = 'wind'; f.tm = D.wind; f.hitDone = false; if (ai === 'slam' || ai === 'charge') sfx('warn'); }
+        const busy = this.foes.filter((o) => !o.dead && o.stone <= 0 && (o.st === 'wind' || o.st === 'hit') && Math.abs(o.x - p.x) < 760).length;
+        const slotOk = busy < 3;
+        if (sees && f.cd <= 0 && ax < D.range && onLine && slotOk && f.unstickT <= 0) { f.st = 'wind'; f.tm = Math.max(D.wind, 0.42); f.hitDone = false; if (ai === 'slam' || ai === 'charge') sfx('warn'); }
+        else if (sees && f.cd <= 0 && ax < D.range && onLine && !slotOk && !wings && ai !== 'hop') {
+          // Waiting for an attack slot: circle at a distance instead of piling in.
+          if (ax < 150) mv = -0.45;
+          else if (ax > 280) mv = 0.35;
+          else mv = 0.25;
+        }
         if (f.t === 'mage' && ax < 130 && f.blink <= 0) {
           f.blink = 4;
           this.burst('seeker', f.x, f.y - 45, 16);
@@ -1281,7 +1393,8 @@ export class Play extends Phaser.Scene {
         }
       } else {
         mv = ai === 'hop' ? 0 : 0.45;
-        if (f.x <= f.x0 + 4) { f.dir = 1; f.wait = 0.6; }
+        if (f.unstickT > 0) { f.dir = f.unstickDir; f.wait = 0; }
+        else if (f.x <= f.x0 + 4) { f.dir = 1; f.wait = 0.6; }
         else if (f.x >= f.x1 - 4) { f.dir = -1; f.wait = 0.6; }
         else if (f.wait > 0) { f.wait -= dt; mv = 0; }
         else if (Math.random() < dt * 0.25 && f.x > f.x0 + 30 && f.x < f.x1 - 30) f.dir *= -1;
@@ -1293,6 +1406,9 @@ export class Play extends Phaser.Scene {
           // Flyers pursue in the air, staying clear of the floor and ledges.
           const ty = Phaser.Math.Clamp(p.y - 46, 240, this.floorAt(f.x, 1) - 60);
           hy = ty + Math.sin(this.clock * 2.2 + f.ph * 9) * 14;
+          // Swoop: every few seconds a hunting flyer dives down to the player's height, then climbs back.
+          const cyc = (this.clock * 0.3 + f.ph) % 1;
+          if (ax < 340 && cyc > 0.7) hy = Math.min(this.floorAt(f.x, 1) - 30, p.y - 30 + (cyc - 0.7) * 60);
         }
         f.y += (hy - f.y) * dt * (hunt ? 2.2 : 3);
         f.x = Phaser.Math.Clamp(f.x + f.dir * mv * D.speed * chase * dt, f.x0, f.x1);
@@ -1321,6 +1437,8 @@ export class Play extends Phaser.Scene {
           }
         }
         if (hunt) this.separate(f);
+      } else if (ai === 'hop' && hunt) {
+        this.separate(f);
       }
       f.ph = (f.ph + dt * (wings ? 4 : ai === 'hop' ? 0.8 : Math.abs(mv) * 1.7 * (D.speed / 80) + (mv ? 0.2 : 0))) % 1;
     } else if (f.st === 'wind') {
@@ -1359,7 +1477,66 @@ export class Play extends Phaser.Scene {
       }
     }
     if (alive && ax < D.w * 0.42 + 12 && p.y > f.y - D.h * 0.8 && p.y - 80 < f.y) this.hurtPlayer(Math.round(D.dmg * 0.6), f.x);
+    this.antiStuck(f, dt);
     this.paint(f);
+  }
+
+  /** If a walker tries to move but its x barely changes for about a second, turn it around. */
+  /** Attack slots: at most 3 regular enemies near the player wind up or strike at once; extra wind-ups stand down. */
+  private capAttackers(): void {
+    const p = this.p;
+    const busy = this.foes.filter((o) => !o.dead && o.d.ai !== 'boss' && o.stone <= 0 && (o.st === 'wind' || o.st === 'hit') && Math.abs(o.x - p.x) < 760);
+    if (busy.length <= 3) return;
+    const winding = busy.filter((o) => o.st === 'wind' && !o.hitDone).sort((a, b) => b.tm - a.tm);
+    let over = busy.length - 3;
+    for (const o of winding) {
+      if (over <= 0) break;
+      o.st = 'walk';
+      o.cd = Math.max(o.cd, 0.5);
+      over--;
+    }
+  }
+
+  private antiStuck(f: Foe, dt: number): void {
+    if (f.unstickT > 0) f.unstickT -= dt;
+    const wings = this.wings(f);
+    const walking = f.st === 'walk' && f.stone <= 0 && f.daze <= 0 && !f.air && f.edge <= 0 && f.wait <= 0 && f.d.ai !== 'hop' && f.d.ai !== 'boss';
+    if (!walking) { f.stuckT = 0; f.stuckX = f.x; return; }
+    const progress = Math.abs(f.x - f.stuckX);
+    if (progress > 12) { f.stuckT = 0; f.stuckX = f.x; return; }
+    // Standing still on purpose (holding range, waiting to strike, patrol pause) is not stuck.
+    const p = this.p;
+    const ax = Math.abs(p.x - f.x);
+    const ranged = f.d.ai === 'lob' || f.d.ai === 'aim' || f.d.ai === 'fan';
+    const hunting = f.seen && f.lost < 3.2;
+    let wants = true;
+    if (hunting) {
+      if (wings) wants = ax > (f.d.ai === 'fly' ? 190 : 300);
+      else if (ranged) wants = ax < 210 || ax > f.d.range * 0.78 || Math.abs(p.y - f.y) > 36;
+      else wants = ax > f.d.range * 0.62 || Math.abs(p.y - f.y) > 36;
+    }
+    if (!wants) { f.stuckT = Math.max(0, f.stuckT - dt); return; }
+    f.stuckT += dt;
+    if (f.stuckT >= 1.0) {
+      // At a pit edge, the only safe turn is away from the pit.
+      f.dir = f.pitAway !== 0 ? f.pitAway : -f.dir;
+      f.unstickDir = f.dir;
+      // Wedged between an ally and a pit (or another ally): slip past the ally on the side it is walking toward.
+      const q = this.surfaceOf(f);
+      const blocker = this.foes.filter((o) => o !== f && !o.dead && !o.air && !this.wings(o) && o.d.ai !== 'boss' && Math.abs(o.y - f.y) < 14 && (o.x - f.x) * f.dir > 0 && Math.abs(o.x - f.x) < 110).sort((a, b) => Math.abs(a.x - f.x) - Math.abs(b.x - f.x))[0];
+      if (q && blocker) {
+        const beyond = blocker.x + f.dir * 90;
+        if (beyond > q.a + 8 && beyond < q.b - 8) f.x = beyond;
+      }
+      f.unstickT = 0.9;
+      f.pitAway = 0;
+      f.edge = 0;
+      f.edgePlan = null;
+      f.edgeCd = 0;
+      f.stuckT = 0;
+      f.stuckX = f.x;
+      f.wait = 0;
+    }
   }
 
   private strike(f: Foe, dx: number, dy: number): void {
