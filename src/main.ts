@@ -5,7 +5,7 @@ import './style.css';
 import Phaser from 'phaser';
 import { buildPlayer, SHEETS } from './art/characters';
 import { buildProps } from './art/scenery';
-import { FOES, LEVELS } from './data';
+import { FOES, LEVELS, levelWithExtras } from './data';
 import { Play } from './game';
 import { input } from './input';
 import { audio } from './audio';
@@ -108,4 +108,4 @@ window.addEventListener('resize', () => {
 });
 
 // Read by qa/verify.cjs.
-(window as unknown as { __dg: unknown }).__dg = { game, play, G, input, ui, LEVELS, FOES, SHEETS, Play, audio, wandCd };
+(window as unknown as { __dg: unknown }).__dg = { levelWithExtras, game, play, G, input, ui, LEVELS, FOES, SHEETS, Play, audio, wandCd };

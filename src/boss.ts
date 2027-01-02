@@ -3,10 +3,26 @@ import { Attack, BOSSES, FOES, TAUNTS } from './data';
 import type { Foe, Play } from './game';
 import { ui } from './ui';
 
-const WIND: Record<Attack, number> = { slam: 0.85, barrage: 0.7, summon: 0.8, charge: 0.8, leap: 0.7, roots: 0.75, volley: 0.65, bloom: 0.85, blink: 0.35 };
-const CRY: Record<Attack, string> = { slam: 'JUMP!', barrage: 'LOOK UP!', summon: 'TO ME!', charge: 'CHARGE!', leap: 'MOVE!', roots: 'WATCH THE GROUND!', volley: 'TAKE THIS!', bloom: 'BLOOM!', blink: '' };
+const WIND: Record<Attack, number> = { slam: 0.85, barrage: 0.7, summon: 0.8, charge: 0.8, leap: 0.7, roots: 0.75, volley: 0.65, bloom: 0.85, blink: 0.35, pincer: 1.0 };
+const CRY: Record<Attack, string> = { slam: 'JUMP!', barrage: 'LOOK UP!', summon: 'TO ME!', charge: 'CHARGE!', leap: 'MOVE!', roots: 'WATCH THE GROUND!', volley: 'TAKE THIS!', bloom: 'BLOOM!', blink: '', pincer: 'NO ESCAPE!' };
 
 /** One brain for all six bosses. Their attack lists live in data.ts; every attack is telegraphed. */
+const bossAttacks = (s: Play, b: Foe): Attack[] => {
+  const phase = BOSSES[b.t]!.phases[b.phase - 1];
+  return s.mode.extraBossAttack ? [...phase, 'pincer'] : phase;
+};
+const bossWind = (s: Play, a: Attack, rage: boolean): number => {
+  const base = WIND[a] * (rage ? 0.84 : 1);
+  if (s.mode.bossWind === 1 || a === 'blink') return base;
+  return Math.max(Math.min(base, 0.48), base * s.mode.bossWind);
+};
+/** Hard-only pincer: alternating waves leave gaps to move into, and both waves are marked in advance. */
+function pincer(s: Play, x: number): void {
+  const at = (v: number): number => Math.max(70, Math.min(s.L.length - 70, v));
+  for (const o of [-380, -190, 0, 190, 380]) s.mark(at(x + o), 1.35, 13, 'rootspike', true);
+  for (const o of [-285, -95, 95, 285]) s.mark(at(x + o), 2.25, 13, 'rootspike', true);
+}
+
 export function stepBoss(s: Play, b: Foe, dt: number): void {
   if (b.t === 'nightbloom') { stepNightbloom(s, b, dt); return; }
   const D = BOSSES[b.t]!;
@@ -74,19 +90,19 @@ export function stepBoss(s: Play, b: Foe, dt: number): void {
 
   if (b.st === 'walk') {
     face();
-    if (ax > reach + 65) b.x += b.dir * b.d.speed * (1 + b.phase * 0.16) * dt;
+    if (ax > reach + 65) b.x += b.dir * b.d.speed * (1 + b.phase * 0.16) * s.mode.speed * dt;
     b.ph = (b.ph + dt * (D.floats ? 0.8 : ax > reach + 65 ? 1.15 : 0.25)) % 1;
     walk();
     if (b.cd <= 0 && !s.over) {
       const adds = s.foes.filter((f) => f !== b && !f.dead).length;
-      let opts: Attack[] = D.phases[b.phase - 1].filter((o) => o !== b.lastAtk && (o !== 'summon' || adds === 0));
+      let opts: Attack[] = bossAttacks(s, b).filter((o) => o !== b.lastAtk && (o !== 'summon' || adds === 0));
       if (b.lastAtk === 'x' && adds === 0) opts = ['summon'];
       if (ax < 190 && opts.includes('slam')) opts.push('slam');
       const a = opts[Math.floor(Math.random() * opts.length)];
       b.lastAtk = a;
       b.st = 'wind';
       b.hitDone = false;
-      b.tm = WIND[a] * (rage ? 0.84 : 1);
+      b.tm = bossWind(s, a, rage);
       sfx(a === 'summon' ? 'roar' : 'warn');
       const cry = D.cries[a] ?? CRY[a];
       if (cry) s.popup(cry, b.x, head, '#ffb08a', 30);
@@ -94,6 +110,8 @@ export function stepBoss(s: Play, b: Foe, dt: number): void {
       if (a === 'barrage') {
         const n = 4 + b.phase * 2;
         for (let i = 0; i < n; i++) s.mark(at(i % 3 === 0 ? p.x + p.vx * 0.25 : p.x + (Math.random() - 0.5) * 760), 1.25 + i * 0.24, 13, D.drop);
+      } else if (a === 'pincer') {
+        pincer(s, p.x);
       } else if (a === 'roots') {
         // a line of spikes marching from the boss through the player, then one under the player's feet
         const n = 5 + b.phase;
@@ -128,7 +146,7 @@ export function stepBoss(s: Play, b: Foe, dt: number): void {
         else quake(s, b, b.x);
       }
     } else tex(b.lastAtk === 'slam' ? 'hit' : 'wind');
-    if (b.tm <= 0 && b.y >= b.home) { b.st = 'walk'; b.vx = 0; b.vy = 0; b.cd = (b.lastAtk === 'blink' ? 0.35 : 1.4 - ((b.phase - 1) / (last - 1)) * 0.6) * (b.t === 'king' || b.t === 'manking' ? 0.92 : 1) * (b.phase > 1 ? 0.88 : 1); }
+    if (b.tm <= 0 && b.y >= b.home) { b.st = 'walk'; b.vx = 0; b.vy = 0; b.cd = (b.lastAtk === 'blink' ? 0.35 : 1.4 - ((b.phase - 1) / (last - 1)) * 0.6) * (b.t === 'king' || b.t === 'manking' ? 0.92 : 1) * (b.phase > 1 ? 0.88 : 1) * s.mode.bossCd; }
   }
   b.x = Math.max(b.x0, Math.min(b.x1, b.x));
   if (b.st !== 'hit' && b.y < b.home) b.y = Math.min(b.home, b.y + 900 * dt);
@@ -369,7 +387,7 @@ function stepNightbloom(s: Play, b: Foe, dt: number): void {
   const head = s.headY(b) - 40;
   const face = (): void => { b.dir = dx < 0 ? -1 : 1; };
   const tex = (f: string): void => { b.spr.setTexture(b.t + (rage ? 'Rage' : ''), f); };
-  const spd = 150 + b.phase * 55;
+  const spd = (150 + b.phase * 55) * s.mode.speed;
   const bob = Math.sin(b.fly * (2.2 + b.phase * 0.5)) * (16 + b.phase * 3);
   const cruise = CRUISE + bob;
   const hw = b.d.w * 0.5;
@@ -522,14 +540,14 @@ function stepNightbloom(s: Play, b: Foe, dt: number): void {
     }
     if (b.cd <= 0 && !s.over && b.man !== 'dive' && b.man !== 'diving' && !dipping(b)) {
       const adds = s.foes.filter((f) => f !== b && !f.dead).length;
-      let opts: Attack[] = D.phases[b.phase - 1].filter((o) => o !== b.lastAtk && (o !== 'summon' || adds === 0));
+      let opts: Attack[] = bossAttacks(s, b).filter((o) => o !== b.lastAtk && (o !== 'summon' || adds === 0));
       if (b.lastAtk === 'x' && adds === 0) opts = ['summon'];
       if (!opts.length) opts = D.phases[b.phase - 1].filter((o) => o !== 'summon' || adds === 0);
       const a = opts[Math.floor(Math.random() * opts.length)];
       b.lastAtk = a;
       b.st = 'wind';
       b.hitDone = false;
-      b.tm = WIND[a] * (rage ? 0.84 : 1);
+      b.tm = bossWind(s, a, rage);
       sfx(a === 'summon' ? 'roar' : 'warn');
       const cry = D.cries[a] ?? CRY[a];
       if (cry) s.popup(cry, b.x, head, '#ffb08a', 30);
@@ -537,6 +555,8 @@ function stepNightbloom(s: Play, b: Foe, dt: number): void {
       if (a === 'barrage') {
         const n = 4 + b.phase * 2;
         for (let i = 0; i < n; i++) s.mark(at(i % 3 === 0 ? p.x + p.vx * 0.25 : p.x + (Math.random() - 0.5) * 760), 1.25 + i * 0.24, 13, D.drop);
+      } else if (a === 'pincer') {
+        pincer(s, p.x);
       } else if (a === 'roots') {
         const n = 5 + b.phase;
         for (let i = 0; i < n; i++) s.mark(at(b.x + b.dir * (100 + i * 105)), 0.95 + i * 0.13, 14, 'rootspike', true);
@@ -567,7 +587,7 @@ function stepNightbloom(s: Play, b: Foe, dt: number): void {
     else if (b.man !== 'low') flyTo(s, b, b.x + Math.sin(b.fly * 2) * 30, cruise, 140, dt);
     if (b.tm <= 0) {
       b.st = 'walk';
-      b.cd = (b.lastAtk === 'blink' ? 0.45 : 1.35 - ((b.phase - 1) / (last - 1)) * 0.55) * (b.phase > 1 ? 0.88 : 1);
+      b.cd = (b.lastAtk === 'blink' ? 0.45 : 1.35 - ((b.phase - 1) / (last - 1)) * 0.55) * (b.phase > 1 ? 0.88 : 1) * s.mode.bossCd;
       if (b.man === 'diving' || b.man === 'dive') { b.man = 'rise'; b.manT = 0.8; }
     }
   }

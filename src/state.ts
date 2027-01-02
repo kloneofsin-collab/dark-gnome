@@ -1,4 +1,4 @@
-import { FoeType, LEVELS, MAX_LV, ORBS, OrbId, STATS, StatId, WANDS, WandId, XP_AT } from './data';
+import { Difficulty, DIFFICULTIES, FoeType, LEVELS, MAX_LV, ORBS, OrbId, STATS, StatId, WANDS, WandId, XP_AT } from './data';
 
 export interface Run {
   /** level is where Continue goes; max is the furthest unlocked. */
@@ -9,6 +9,24 @@ const KEY = 'dark-gnome-run';
 export const fresh = (): Run => ({ level: 0, max: 0, won: false, hasWand: false, xp: 0, lv: 1, shards: 0, orb: 'ember', wand: 'bolt', owned: ['bolt'], stats: { cool: 0, orb: 0, hp: 0, last: 0 }, kills: 0, stoned: 0, time: 0 });
 
 export const G: { run: Run } = { run: fresh() };
+
+const DIFFICULTY_KEY = 'dark-gnome-difficulty';
+let difficulty: Difficulty | null = null;
+const validDifficulty = (v: string | null): v is Difficulty => v === 'easy' || v === 'normal' || v === 'hard';
+export const getDifficulty = (): Difficulty => {
+  if (difficulty) return difficulty;
+  try {
+    const saved = localStorage.getItem(DIFFICULTY_KEY);
+    difficulty = validDifficulty(saved) ? saved : 'easy';
+  } catch { difficulty = 'easy'; }
+  return difficulty;
+};
+export const difficultyDef = () => DIFFICULTIES[getDifficulty()];
+export function setDifficulty(d: Difficulty): void {
+  if (!validDifficulty(d)) return;
+  difficulty = d;
+  try { localStorage.setItem(DIFFICULTY_KEY, d); } catch { /* storage blocked */ }
+}
 
 export function save(): void {
   try { localStorage.setItem(KEY, JSON.stringify(G.run)); } catch { /* storage blocked */ }

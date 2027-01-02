@@ -698,3 +698,45 @@ LEVELS.forEach((L, i) => {
   mixTypes(L);
   addShardChests(L, world);
 });
+
+/** Hard mode adds enemies to a copy, leaving the original level untouched. */
+const extraLevels = new Map<string, LevelDef>();
+export function levelWithExtras(i: number, extra: number): LevelDef {
+  const base = LEVELS[i];
+  if (extra <= 0 || BOSS_IDX.has(i)) return base;
+  const key = i + ':' + extra;
+  const cached = extraLevels.get(key);
+  if (cached) return cached;
+  const L: LevelDef = { ...base, foes: base.foes.map((f) => [...f] as [FoeType, number, number?]) };
+  const pool = base.foes.filter((f) => f[2] == null);
+  const floor = (x: number): number => {
+    let best = 9999;
+    for (const h of L.ground) if (x >= h[0] && x <= h[1]) best = Math.min(best, h[2]);
+    return best;
+  };
+  const thorn = (x: number, y: number): boolean => L.thorns.some(([tx, tw, ty]) => x > tx - 30 && x < tx + tw + 30 && Math.abs(ty - y) < 2);
+  const safeZone = (x: number): boolean => x >= 1220 && x <= L.exit && !L.checkpoints.some((c) => Math.abs(x - c) < 290);
+  const valid = (): boolean => L.foes.every((f, k) => {
+    if (f[1] < 1220 || L.checkpoints.some((c) => Math.abs(f[1] - c) < 290)) return false;
+    const y = f[2] ?? floor(f[1]);
+    if (f[2] == null && (y >= 9999 || thorn(f[1], y))) return false;
+    return L.foes.every((o, j) => j === k || Math.hypot(o[1] - f[1], (o[2] ?? floor(o[1])) - y) >= 140);
+  });
+  for (let k = 0; k < extra && pool.length; k++) {
+    let bestX = -1;
+    let bestD = -1;
+    for (const g of L.ground) for (let x = Math.ceil(g[0] + 40); x <= g[1] - 40; x += 20) {
+      if (!safeZone(x) || thorn(x, g[2])) continue;
+      let d = Infinity;
+      for (const f of L.foes) d = Math.min(d, Math.abs(f[1] - x));
+      if (d > bestD) { bestD = d; bestX = x; }
+    }
+    if (bestX < 0) break;
+    const before = L.foes.map((f) => [...f] as [FoeType, number, number?]);
+    L.foes.push([pool[k % pool.length][0], bestX]);
+    spaceFoes(L);
+    if (!valid()) { L.foes = before; break; }
+  }
+  extraLevels.set(key, L);
+  return L;
+}

@@ -5,9 +5,9 @@ import { buildBackdrop, groundCanvas, LAYER_W, PAD, platformCanvas, Theme, theme
 import { ledgeCanvas, RAIL, walkCanvas } from './art/worlds';
 import { rng } from './art/util';
 import { stepBoss } from './boss';
-import { BEATS, FALLEN_LINES, BossDef, BOSSES, FoeDef, FOES, FoeType, LevelDef, LEVELS, ORBS, OrbDef, XP_AT, FINAL_LEVEL, OrbId, worldOf } from './data';
+import { BEATS, FALLEN_LINES, BossDef, BOSSES, DIFFICULTIES, DifficultyDef, HEART_CHANCE, levelWithExtras, FoeDef, FOES, FoeType, LevelDef, LEVELS, ORBS, OrbDef, XP_AT, FINAL_LEVEL, OrbId, worldOf } from './data';
 import { input } from './input';
-import { addXp, G, maxHp, orbMul, save, stoneTime, wandCd } from './state';
+import { addXp, difficultyDef, G, maxHp, orbMul, save, stoneTime, wandCd } from './state';
 import { ui } from './ui';
 
 export interface Foe {
@@ -84,6 +84,8 @@ export class Play extends Phaser.Scene {
   slabs: Slab[] = [];
   /** Foes hit harder the deeper you go. */
   hard = 1;
+  /** Difficulty is captured when a level starts. */
+  mode: DifficultyDef = DIFFICULTIES.easy;
   def: BossDef | null = null;
   over: '' | 'dead' | 'won' | 'chest' = '';
   chests: { spr: Phaser.GameObjects.Image; x: number; y: number; amt: number; open: boolean }[] = [];
@@ -130,7 +132,8 @@ export class Play extends Phaser.Scene {
   }
 
   create(): void {
-    const L = (this.L = LEVELS[this.level]);
+    this.mode = difficultyDef();
+    const L = (this.L = this.mode.extraFoes > 0 ? levelWithExtras(this.level, this.mode.extraFoes) : LEVELS[this.level]);
     const T = (this.T = themeFor(this.level));
     // Scene timers (including boss defeat and the victory card) must keep pace with gameplay
     // when Phaser smooths its frame delta at low frame rates or when the window loses focus.
@@ -433,7 +436,7 @@ export class Play extends Phaser.Scene {
     const inf = SHEETS[t];
     const spr = this.add.sprite(x, gy, t, 'walk0').setOrigin(inf.ox, inf.oy).setScale(SPRITE_SCALE).setDepth(boss ? 13.5 : 14);
     const w = worldOf(this.level);
-    const hp = Math.round(d.hp * (boss ? 1.2 : (1.25 + Math.min(this.level, 23) * 0.19 + Math.max(0, this.level - 23) * 0.14) * (1 + w * 0.05)));
+    const hp = Math.round(d.hp * (boss ? 1.2 : (1.25 + Math.min(this.level, 23) * 0.19 + Math.max(0, this.level - 23) * 0.14) * (1 + w * 0.05)) * (boss ? this.mode.bossHp : this.mode.hp));
     const f: Foe = { t, d, spr, x, y: gy, hp, max: hp, dir: -1, st: 'walk', tm: 0, cd: 0.6 + Math.random() * 0.6, stone: 0, cursed: false, flash: 0, x0, x1, ph: Math.random(), home: gy, slow: 0, dead: false, vx: 0, vy: 0, hitDone: false, seen: false, phase: 1, lastAtk: '', blink: 0, lag: hp, daze: 0, wait: 0, man: '', manT: 0, fly: 0, ax: x, ay: gy, dipWait: 0, air: false, leaveY: gy, edge: 0, edgePlan: null, edgeCd: 0, lost: 0, hopCd: 0.5 + Math.random(), safeX: x, safeY: gy, dipHits: 0, retreat: 0, pitAway: 0, pitEdge: 0, stuckT: 0, stuckX: x, unstickT: 0, unstickDir: 0, stoneFall: false, dodge: 0, dodgeCd: 1 + Math.random(), flank: 0 };
     if (t === 'lurker') { f.st = 'sleep'; f.dir = 1; }
     if (boss) { this.boss = f; f.st = 'intro'; f.tm = 1.6; }
@@ -635,7 +638,7 @@ export class Play extends Phaser.Scene {
 
   private wake(f: Foe): void {
     const busy = this.foes.filter((o) => !o.dead && o.stone <= 0 && (o.st === 'wind' || o.st === 'hit') && Math.abs(o.x - this.p.x) < 760).length;
-    f.st = busy >= 3 ? 'walk' : 'wind';
+    f.st = busy >= this.mode.attackSlots ? 'walk' : 'wind';
     f.tm = 0.65;
     f.seen = true;
     sfx('warn');
@@ -675,7 +678,12 @@ export class Play extends Phaser.Scene {
     }
     // Regular enemies drop XP only (no diamond/shard drops).
     for (let i = 0; i < 4; i++) this.drop('xp', f.x, cy, f.d.xp / 4);
-    if (Math.random() < 0.08 || (this.def && Math.random() < 0.35)) this.drop('heart', f.x, cy, 1);
+    if (this.mode.hearts === 1) {
+      if (Math.random() < HEART_CHANCE.base || (this.def && Math.random() < HEART_CHANCE.bossAdd)) this.drop('heart', f.x, cy, 1);
+    } else {
+      const chance = this.def ? 1 - (1 - HEART_CHANCE.base) * (1 - HEART_CHANCE.bossAdd) : HEART_CHANCE.base;
+      if (Math.random() < chance * this.mode.hearts) this.drop('heart', f.x, cy, 1);
+    }
     const s = f.spr;
     if (stone) s.destroy();
     else this.tweens.add({ targets: s, alpha: 0, angle: -f.dir * 70, y: s.y + 6, duration: 260, onComplete: () => s.destroy() });
@@ -736,12 +744,19 @@ export class Play extends Phaser.Scene {
     }
   }
 
-  hurtPlayer(dmg: number, from: number): void {
+  hurtPlayer(dmg: number, from: number, hazard = false): void {
     const p = this.p;
     if (p.inv > 0 || this.over) return;
-    dmg = Math.round(dmg * this.hard);
+    const base = Math.round(dmg * this.hard);
+    const raw = dmg;
+    dmg = base;
+    if (!hazard && this.mode.damage !== 1) {
+      // Never weaker than Easy, but a single hit should not suddenly erase a full health bar.
+      const scaled = Math.round(raw * this.hard * this.mode.damage);
+      dmg = Math.min(scaled, Math.max(base, Math.floor(maxHp() * this.mode.maxHit)));
+    }
     p.hp -= dmg;
-    p.inv = 1.05;
+    p.inv = this.mode.invuln;
     p.hurt = 0.26;
     p.vx = (p.x < from ? -1 : 1) * 270;
     p.vy = Math.min(p.vy, -250);
@@ -867,12 +882,12 @@ export class Play extends Phaser.Scene {
         if (on.main && p.x > on.a + 45 && p.x < on.b - 45) { p.safeX = p.x; p.safeY = on.y; }
       }
     }
-    if (live) for (const [tx, tw, ty] of this.L.thorns) if (p.x > tx - 6 && p.x < tx + tw + 6 && p.y > ty - 24 && p.y <= ty + 4) this.hurtPlayer(9, p.x < tx + tw / 2 ? tx + tw : tx);
+    if (live) for (const [tx, tw, ty] of this.L.thorns) if (p.x > tx - 6 && p.x < tx + tw + 6 && p.y > ty - 24 && p.y <= ty + 4) this.hurtPlayer(9, p.x < tx + tw / 2 ? tx + tw : tx, true);
     if (this.T.world === 2 && oldY < 850 && p.y >= 850) { this.ring(p.x, 838, 70, 0xb6ff5a, 300); this.burst('dust', p.x, 836, 20); sfx('slam'); }
     if (p.y > WORLD_H + 90) {
       p.x = p.safeX; p.y = this.floorAt(p.safeX, 0); p.vx = 0; p.vy = 0;
       p.inv = 0;
-      this.hurtPlayer(12, p.x);
+      this.hurtPlayer(12, p.x, true);
       p.vx = 0; p.vy = 0; p.hurt = 0;
       p.inv = 1.8;
     }
@@ -949,7 +964,7 @@ export class Play extends Phaser.Scene {
     const spr = this.add.image(x, 762, 'soft').setTint(spike ? 0xffa030 : 0xff2a2a).setBlendMode('ADD').setScale(1.3, 0.34).setDepth(17).setAlpha(0);
     const nut = this.add.image(x, -80, tex).setScale(spike ? 0.62 : 0.95).setDepth(spike ? 13.2 : 17).setVisible(false);
     if (spike) nut.setOrigin(0.5, 0);
-    this.markers.push({ x, tm: delay, spr, nut, dmg, spike });
+    this.markers.push({ x, tm: delay * this.mode.bossWind, spr, nut, dmg, spike });
   }
   private killMarker(m: Marker): void { m.spr.destroy(); m.nut.destroy(); }
 
@@ -1276,7 +1291,7 @@ export class Play extends Phaser.Scene {
       else this.paint(f);
       return;
     }
-    if (Math.abs(p.x - f.x) > 1300) {
+    if (Math.abs(p.x - f.x) > 1300 * this.mode.detection) {
       // far away, but stone still wears off and a petrified body still falls
       if (f.stone > 0) {
         f.stone -= dt;
@@ -1311,7 +1326,7 @@ export class Play extends Phaser.Scene {
     const dy = p.y - f.y;
     const alive = !this.over;
     const heat = Math.min(1, this.level / FINAL_LEVEL);
-    const sees = alive && ax < (f.seen ? 980 + heat * 220 : 720 + heat * 220) && Math.abs(dy) < 360 + heat * 100;
+    const sees = alive && ax < (f.seen ? 980 + heat * 220 : 720 + heat * 220) * this.mode.detection && Math.abs(dy) < 360 + heat * 100;
     if (sees) { f.seen = true; f.lost = 0; } else f.lost += dt;
     f.edgeCd -= dt;
     f.hopCd -= dt;
@@ -1338,7 +1353,7 @@ export class Play extends Phaser.Scene {
       return;
     }
     if (f.st === 'sleep') {
-      if (alive && ax < 310 + heat * 150 && Math.abs(dy) < 210 + heat * 50) this.wake(f);
+      if (alive && ax < (310 + heat * 150) * this.mode.detection && Math.abs(dy) < 210 + heat * 50) this.wake(f);
       this.paint(f);
       return;
     }
@@ -1399,7 +1414,7 @@ export class Play extends Phaser.Scene {
         if (!wings && ai !== 'hop' && Math.abs(dy) > 36 && mv === 0 && ax > 8) mv = ranged && ax < 150 ? -1 : 1;
         const onLine = wings || ranged || Math.abs(dy) < (ai === 'hop' ? 210 : 130);
         const busy = this.foes.filter((o) => !o.dead && o.stone <= 0 && (o.st === 'wind' || o.st === 'hit') && Math.abs(o.x - p.x) < 760).length;
-        const slotOk = busy < 3;
+        const slotOk = busy < this.mode.attackSlots;
         if (sees && f.cd <= 0 && ax < D.range && onLine && slotOk && f.unstickT <= 0) { f.st = 'wind'; f.tm = Math.max(D.wind, 0.42); f.hitDone = false; if (ai === 'slam' || ai === 'charge') sfx('warn'); }
         else if (sees && f.cd <= 0 && ax < D.range && onLine && !slotOk && !wings && ai !== 'hop' && f.unstickT <= 0 && f.pitAway === 0) {
           // Waiting for an attack slot: circle at a distance instead of piling in.
@@ -1418,7 +1433,7 @@ export class Play extends Phaser.Scene {
         // Frogs leap toward the player across surfaces.
         if (ai === 'hop' && f.st === 'walk' && f.hopCd <= 0 && (Math.abs(dy) > 40 || ax > 150)) {
           let leap = this.frogLeap(f);
-          f.hopCd = 0.9 + Math.random() * 0.5;
+          f.hopCd = (0.9 + Math.random() * 0.5) / this.mode.speed;
           if (leap && !this.arcLanding(f.x, f.y, leap.vx, leap.vy, 1900)) leap = null;
           if (leap) { f.edge = 0.38; f.edgePlan = leap; f.dir = leap.vx < 0 ? -1 : 1; }
         }
@@ -1442,10 +1457,10 @@ export class Play extends Phaser.Scene {
           if (ax < 340 && cyc > 0.7) hy = Math.min(this.floorAt(f.x, 1) - 30, p.y - 30 + (cyc - 0.7) * 60);
         }
         f.y += (hy - f.y) * dt * (hunt ? 2.2 : 3);
-        f.x = Phaser.Math.Clamp(f.x + f.dir * mv * D.speed * chase * dt, f.x0, f.x1);
+        f.x = Phaser.Math.Clamp(f.x + f.dir * mv * D.speed * chase * this.mode.speed * dt, f.x0, f.x1);
         for (const q of this.L.plats) if (f.x > q[0] - 16 && f.x < q[0] + q[2] + 16 && f.y > q[1] - 50 && f.y < q[1] + 44) f.y += ((f.y > q[1] - 4 ? q[1] + 50 : q[1] - 56) - f.y) * Math.min(1, dt * 6);
       } else if (mv !== 0) {
-        const step = f.dir * mv * D.speed * chase * dt;
+        const step = f.dir * mv * D.speed * chase * this.mode.speed * dt;
         const nx = f.x + step;
         const beforeX = f.x;
         const q = this.surfaceOf(f);
@@ -1521,7 +1536,7 @@ export class Play extends Phaser.Scene {
       if (f.tm <= 0) {
         if (ai === 'hop' && (f.y < f.home - 2 || !this.slabs.some((q) => f.x >= q.a - 3 && f.x <= q.b + 3 && Math.abs(q.y - f.y) < 4))) { f.air = true; f.leaveY = Math.min(f.y, f.home); }
         else if (!wings) f.y = f.home;
-        f.st = 'walk'; f.cd = D.cd * (0.84 - heat * 0.30) * (0.92 + Math.random() * 0.2) * (ai === 'lob' || ai === 'aim' || ai === 'fan' || ai === 'flyshoot' ? 0.8 : 1); if (!f.air) { f.vx = 0; f.vy = 0; }
+        f.st = 'walk'; f.cd = D.cd * (0.84 - heat * 0.30) * (0.92 + Math.random() * 0.2) * (ai === 'lob' || ai === 'aim' || ai === 'fan' || ai === 'flyshoot' ? 0.8 * this.mode.shooterCd : 1); if (!f.air) { f.vx = 0; f.vy = 0; }
       }
     }
     if (alive && ax < D.w * 0.42 + 12 && p.y > f.y - D.h * 0.8 && p.y - 80 < f.y) this.hurtPlayer(Math.round(D.dmg * 0.6), f.x);
@@ -1534,9 +1549,9 @@ export class Play extends Phaser.Scene {
   private capAttackers(): void {
     const p = this.p;
     const busy = this.foes.filter((o) => !o.dead && o.d.ai !== 'boss' && o.stone <= 0 && (o.st === 'wind' || o.st === 'hit') && Math.abs(o.x - p.x) < 760);
-    if (busy.length <= 3) return;
+    if (busy.length <= this.mode.attackSlots) return;
     const winding = busy.filter((o) => o.st === 'wind' && !o.hitDone).sort((a, b) => b.tm - a.tm);
-    let over = busy.length - 3;
+    let over = busy.length - this.mode.attackSlots;
     for (const o of winding) {
       if (over <= 0) break;
       o.st = 'walk';
@@ -1616,7 +1631,7 @@ export class Play extends Phaser.Scene {
         h = { x: f.x, y: f.y, t: 0, active: 0, dir: -f.dir || 1, committed: f.x, movedAt: -1 };
         this.recovery.set(f, h);
       }
-      const eligible = wants && f.d.ai !== 'hop' && mobile(f) !== false && f.stone <= 0 && f.daze <= 0 && !f.air && !f.stoneFall && f.st === 'walk' && f.edge <= 0 && f.wait <= 0 && ax < 1300;
+      const eligible = wants && f.d.ai !== 'hop' && mobile(f) !== false && f.stone <= 0 && f.daze <= 0 && !f.air && !f.stoneFall && f.st === 'walk' && f.edge <= 0 && f.wait <= 0 && ax < 1300 * this.mode.detection;
       if (!eligible && !(h.active > 0 && (mobile(f) || (wings && f.st === 'walk' && f.stone <= 0)))) {
         h.x = f.x; h.y = f.y; h.t = 0; h.active = 0;
         continue;

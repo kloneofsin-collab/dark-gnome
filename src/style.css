@@ -278,3 +278,35 @@ body[data-screen="play"].no-wand .btn.wand { display:none; }
 
 #wandCdTxt { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font:700 22px Alegreya, serif; color:#eafff8; text-shadow:0 2px 3px #000; pointer-events:none; }
 .btn.wand { position:absolute; }
+
+/* difficulty picker and pause indicator */
+body[data-screen=title] #title { flex-direction:column; padding:calc(8px + var(--s-t)) 0 calc(10px + var(--s-b)); }
+#title .copy { align-self:flex-start; margin-top:auto; margin-bottom:auto; }
+#difficulty { position:relative; z-index:3; flex:none; display:grid; grid-template-columns:auto 1fr; align-items:center; gap:16px; margin:8px max(calc(4*var(--vw,1vw)),var(--s-r)) 0 max(calc(6*var(--vw,1vw)),var(--s-l)); }
+.difflabel { font:400 25px/1 "Pirata One",serif; color:#f3ecd8; text-shadow:0 2px 6px #000; }
+.diffopts { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
+.diffopt { --tone:var(--curse); min-width:0; min-height:62px; padding:8px 14px; text-align:left; display:flex; flex-direction:column; justify-content:center; gap:2px; background:rgba(8,11,15,.84); border:1.5px solid var(--line); border-radius:5px; }
+.diffopt.normal { --tone:#ffb45e; } .diffopt.hard { --tone:#ff6b58; }
+.diffopt b { font:400 24px/1 "Pirata One",serif; color:#e9e4d4; }
+.diffopt span { font-size:15px; line-height:1.15; color:#cfccba; white-space:nowrap; }
+.diffopt:hover { border-color:var(--tone); }
+.diffopt[aria-checked=true] { border-color:var(--tone); background:rgba(25,29,34,.94); box-shadow:0 0 0 1px var(--tone),0 0 18px rgba(0,0,0,.5); }
+.diffopt[aria-checked=true] b { color:var(--tone); }
+.diffopt[aria-checked=true] b::after { content:' \2713'; font:700 15px Alegreya,serif; }
+.short #difficulty { gap:10px; margin-top:4px; }
+.short .difflabel { font-size:20px; }
+.short .diffopts { gap:7px; }
+.short .diffopt { min-height:48px; padding:4px 10px; gap:1px; }
+.short .diffopt b { font-size:20px; }
+.short .diffopt span { font-size:13px; }
+.short #title h1 { font-size:clamp(42px,calc(14.5*var(--vh,1vh)),64px); }
+.short #title .copy { width:min(78%,700px); }
+.short #title .copy > p:not(.keys) { max-width:none; white-space:nowrap; }
+.short #title .row { margin-top:8px; gap:8px; }
+.short #title .big { min-height:44px; }
+.short #title .linkish { margin-top:3px; padding:2px 0; }
+.short #title .keys { margin-top:4px; font-size:13px; line-height:1.4; }
+.pausehead { display:flex; align-items:center; justify-content:center; gap:20px; }
+#pauseDifficulty { padding:4px 12px; border:1px solid var(--line); border-radius:4px; background:rgba(8,11,15,.8); white-space:nowrap; font-size:17px; }
+#pauseDifficulty b { font-weight:700; color:var(--ember); }
+.short #pauseDifficulty { font-size:15px; }

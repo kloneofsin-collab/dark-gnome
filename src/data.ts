@@ -97,7 +97,7 @@ export const FOES: Record<FoeType, FoeDef> = {
   manking: F('King Aldric of Man', 'boss', 64000, 136, 204, 104, 22, 900, 160, 0.72, 1.15, 0),
 };
 
-export type Attack = 'slam' | 'barrage' | 'summon' | 'charge' | 'leap' | 'roots' | 'volley' | 'bloom' | 'blink';
+export type Attack = 'slam' | 'barrage' | 'summon' | 'charge' | 'leap' | 'roots' | 'volley' | 'bloom' | 'blink' | 'pincer';
 export interface BossDef {
   title: string; sub: string; phases: Attack[][]; cries: Partial<Record<Attack, string>>; turns: string[];
   adds: FoeType[]; drop: 'acorn' | 'rockfall' | 'petal' | 'bubble'; shot: 'bubble' | 'petal' | 'crystal' | 'royal'; floats?: boolean;
@@ -329,4 +329,20 @@ export const VICTORY: Card = {
   text: ['King Aldric lies in pieces before his own stone throne, beside the shattered statues of his finest knights.', 'From the dead pines of the Hollow to the Troll gorges, Orc wastes, Elven boughs, Dwarven forges, and the great Citadel of Man — every crown is yours.', 'The exile they cast out beneath the pines sits upon the highest throne in the world, fire in one hand and stone in the other.'],
   go: 'Back to the map',
 };
-export { LEVELS } from './levels';
+export type Difficulty = 'easy' | 'normal' | 'hard';
+export interface DifficultyDef {
+  name: string; note: string;
+  damage: number; hp: number; bossHp: number; speed: number;
+  shooterCd: number; attackSlots: number; detection: number;
+  hearts: number; invuln: number; bossCd: number; bossWind: number;
+  extraBossAttack: boolean; extraFoes: number; maxHit: number;
+}
+/** Easy is exactly the original tuning. All modes share progress and unlocks. */
+export const DIFFICULTIES: Record<Difficulty, DifficultyDef> = {
+  easy:   { name: 'Easy',   note: 'The original, gentler conquest.', damage: 1, hp: 1, bossHp: 1, speed: 1, shooterCd: 1, attackSlots: 3, detection: 1, hearts: 1, invuln: 1.05, bossCd: 1, bossWind: 1, extraBossAttack: false, extraFoes: 0, maxHit: 1 },
+  normal: { name: 'Normal', note: 'Tougher foes and fewer hearts.', damage: 1.4, hp: 1.3, bossHp: 1.3, speed: 1.1, shooterCd: 0.8, attackSlots: 4, detection: 1.15, hearts: 0.6, invuln: 1.05, bossCd: 0.9, bossWind: 1, extraBossAttack: false, extraFoes: 0, maxHit: 0.5 },
+  hard:   { name: 'Hard',   note: 'Faster foes and deadlier bosses.', damage: 1.8, hp: 1.6, bossHp: 1.6, speed: 1.2, shooterCd: 0.65, attackSlots: 5, detection: 1.3, hearts: 0.3, invuln: 0.8, bossCd: 0.72, bossWind: 0.88, extraBossAttack: true, extraFoes: 2, maxHit: 0.6 },
+};
+export const HEART_CHANCE = { base: 0.08, bossAdd: 0.35 };
+
+export { LEVELS, levelWithExtras } from './levels';

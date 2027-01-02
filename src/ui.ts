@@ -1,8 +1,8 @@
 import { audio, sfx } from './audio';
-import { Card, CLAIMED, FINAL_LEVEL, isBossLevel, isWorldEnd, isWorldStart, LEVELS, ORBS, OrbDef, OrbId, PROLOGUE, STATS, StatId, STORY, VICTORY, WAND_CARD, WORLD_CARDS, WORLD_RANGES, WANDS, WandId, WORLDS, worldOf, XP_AT, MAX_LV } from './data';
+import { Card, CLAIMED, Difficulty, DIFFICULTIES, FINAL_LEVEL, isBossLevel, isWorldEnd, isWorldStart, LEVELS, ORBS, OrbDef, OrbId, PROLOGUE, STATS, StatId, STORY, VICTORY, WAND_CARD, WORLD_CARDS, WORLD_RANGES, WANDS, WandId, WORLDS, worldOf, XP_AT, MAX_LV } from './data';
 import { Act, input } from './input';
 import { MUSIC_CREDITS } from './credits';
-import { buyStat, defaultPads, fresh, G, load, loadPads, orbUnlocked, PAD_BASE, PAD_NAME, PadId, PadLayout, resetPads, save, savePads, statCost, takeWand, wipe } from './state';
+import { buyStat, defaultPads, difficultyDef, fresh, G, getDifficulty, load, loadPads, orbUnlocked, PAD_BASE, PAD_NAME, PadId, PadLayout, resetPads, save, savePads, setDifficulty, statCost, takeWand, wipe } from './state';
 
 export const ART = import.meta.env.BASE_URL + 'dark-gnome-art.jpg';
 const I = (d: string): string => '<svg viewBox="0 0 24 24" aria-hidden="true">' + d + '</svg>';
@@ -62,7 +62,16 @@ function title(): void {
   audio.scene('title');
   const r = load();
   setScreen('title');
-  html('#title', '<img class="wash" src="' + ART + '" alt=""><button class="icon tpads" id="tPads" aria-label="Move buttons">' + ICON.move + '<span>Buttons</span></button><div class="art"><img src="' + ART + '" alt="The Dark Wizard Gnome, white-eyed in a crooked hat, standing in a dead forest"></div><div class="mist"></div><div class="mist two"></div><div class="copy"><h1>Dark Gnome</h1><h2>Conquest of the Hollow</h2><p>Six worlds, 24 levels, one exiled wizard. Burn a path to the Gnome King.</p><div class="row">' + (r ? '<button class="big" id="resume">Continue level ' + (r.level + 1) + '</button><button class="big ghost" id="levels">Levels</button><button class="big ghost" id="start">New game</button>' : '<button class="big" id="start">Begin the conquest</button>') + '</div><p class="keys">Move <kbd>A</kbd><kbd>D</kbd> Jump <kbd>W</kbd> Fire <kbd>J</kbd> Wand <kbd>K</kbd> Orbs <kbd>1</kbd>–<kbd>4</kbd> Upgrades <kbd>U</kbd></p><button class="linkish" id="tCredits">Music credits</button></div>');
+  html('#title', '<img class="wash" src="' + ART + '" alt=""><button class="icon tpads" id="tPads" aria-label="Move buttons">' + ICON.move + '<span>Buttons</span></button><div class="art"><img src="' + ART + '" alt="The Dark Wizard Gnome, white-eyed in a crooked hat, standing in a dead forest"></div><div class="mist"></div><div class="mist two"></div><div class="copy"><h1>Dark Gnome</h1><h2>Conquest of the Hollow</h2><p>Eleven worlds, 49 levels, one exiled wizard. Conquer every realm.</p><div class="row">' + (r ? '<button class="big" id="resume">Continue level ' + (r.level + 1) + '</button><button class="big ghost" id="levels">Levels</button><button class="big ghost" id="start">New game</button>' : '<button class="big" id="start">Begin the conquest</button>') + '</div><p class="keys">Move <kbd>A</kbd><kbd>D</kbd> Jump <kbd>W</kbd> Fire <kbd>J</kbd> Wand <kbd>K</kbd> Orbs <kbd>1</kbd>–<kbd>4</kbd> Upgrades <kbd>U</kbd></p><button class="linkish" id="tCredits">Music credits</button></div><section id="difficulty" aria-labelledby="difficultyLabel"><div class="difflabel" id="difficultyLabel">Difficulty</div><div class="diffopts" role="radiogroup" aria-labelledby="difficultyLabel">' +
+    (Object.keys(DIFFICULTIES) as Difficulty[]).map((d) => '<button type="button" role="radio" class="diffopt ' + d + '" data-difficulty="' + d + '" aria-checked="' + (getDifficulty() === d) + '"><b>' + DIFFICULTIES[d].name + '</b><span>' + DIFFICULTIES[d].note + '</span></button>').join('') +
+    '</div></section>');
+  document.querySelectorAll<HTMLButtonElement>('[data-difficulty]').forEach((e) => {
+    e.onclick = () => {
+      audio.unlock(); sfx('click');
+      setDifficulty(e.dataset.difficulty as Difficulty);
+      document.querySelectorAll<HTMLButtonElement>('[data-difficulty]').forEach((o) => o.setAttribute('aria-checked', String(o === e)));
+    };
+  });
   const begin = (): void => { wipe(); G.run = fresh(); seen.clear(); card(PROLOGUE, () => levelCard(0)); };
   $('#start').onclick = () => {
     wake();
@@ -266,7 +275,7 @@ function credits(done: () => void): void {
 
 function showPause(): void {
   setScreen('pause');
-  html('#pause', '<div class="copy"><h2>Paused</h2><div class="col"><button class="big" id="res">Resume</button><button class="big ghost" id="editPads">Move buttons</button><button class="big ghost" id="music">Music: ' + (audio.musicOn ? 'On' : 'Off') + '</button><button class="big ghost" id="pCredits">Music credits</button><button class="big ghost" id="again">Restart level</button><button class="big ghost" id="quit">Level map</button></div></div>');
+  html('#pause', '<div class="copy"><div class="pausehead"><h2>Paused</h2><span id="pauseDifficulty">Difficulty: <b>' + difficultyDef().name + '</b></span></div><div class="col"><button class="big" id="res">Resume</button><button class="big ghost" id="editPads">Move buttons</button><button class="big ghost" id="music">Music: ' + (audio.musicOn ? 'On' : 'Off') + '</button><button class="big ghost" id="pCredits">Music credits</button><button class="big ghost" id="again">Restart level</button><button class="big ghost" id="quit">Level map</button></div></div>');
   $('#res').onclick = resume;
   $('#editPads').onclick = () => { sfx('click'); editControls(() => showPause()); };
   $('#music').onclick = () => { audio.unlock(); const on = audio.toggleMusic(); $('#music').textContent = 'Music: ' + (on ? 'On' : 'Off'); sfx('click'); };
