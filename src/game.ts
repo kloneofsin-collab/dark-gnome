@@ -813,7 +813,7 @@ export class Play extends Phaser.Scene {
       if (this.over !== 'dead') this.stepPlayer(dt);
       for (const f of this.foes) if (!f.dead) this.stepFoe(f, dt);
       this.settleFoes(dt);
-      this.recoverStuck(dt);
+      this.recoverStuck(dt, this.slowmo > 0 ? real : dt);
       this.capAttackers();
       this.foes = this.foes.filter((f) => !f.dead);
       this.stepOrbs(dt);
@@ -1560,11 +1560,46 @@ export class Play extends Phaser.Scene {
     }
   }
 
-  private recovery = new WeakMap<Foe, { x: number; y: number; last: number; t: number; active: number; dir: number }>();
+  private recovery = new WeakMap<Foe, { x: number; y: number; t: number; active: number; dir: number; committed: number; movedAt: number }>();
 
-  /** Check final positions after separation and rescue enemies blocked by neighbours or terrain. */
-  private recoverStuck(dt: number): void {
+  /** After separation, move a stalled enemy and its nearby crowd together into open, safe ground. */
+  private recoverStuck(dt: number, real: number): void {
     const p = this.p;
+    const ground = (e: Foe, x: number): boolean => {
+      if (!this.slabs.some((q) => Math.abs(q.y - e.y) < 3 && x >= q.a + 4 && x <= q.b - 4)) return false;
+      if (this.onThorns(x, e.y) && !this.onThorns(e.x, e.y)) return false;
+      return !this.slabs.some((q) => q.solid && x > q.a + 4 && x < q.b - 4 && e.y > q.y + 12 && e.y - e.d.h < q.y + 200);
+    };
+    const mobile = (e: Foe): boolean => !e.dead && e.d.ai !== 'boss' && !this.wings(e) && !e.air && !e.stoneFall && e.stone <= 0 && e.st === 'walk' && e.edge <= 0;
+    const crowd = (f: Foe): Foe[] => {
+      if (this.wings(f)) return [f];
+      const group = [f];
+      for (let i = 0; i < group.length; i++) {
+        const cur = group[i];
+        for (const o of this.foes) {
+          if (group.includes(o) || !mobile(o) || Math.abs(o.y - f.y) > 8) continue;
+          if (Math.abs(o.x - cur.x) < 82) group.push(o);
+        }
+      }
+      return group;
+    };
+    const room = (group: Foe[], dir: number): number => {
+      let available = 0;
+      for (let d = 4; d <= 80; d += 4) {
+        const ok = group.every((e) => {
+          const x = e.x + dir * d;
+          if (this.wings(e)) return x >= 30 && x <= this.L.length - 30;
+          if (!ground(e, x)) return false;
+          // Do not push into petrified or sleeping enemies, or bosses.
+          return !this.foes.some((o) => !o.dead && !group.includes(o) && !this.wings(o) && !o.air && Math.abs(o.y - e.y) < 12 &&
+            (o.stone > 0 || o.st === 'sleep' || o.d.ai === 'boss') && (o.x - e.x) * dir >= 0 && Math.abs(o.x - x) < 36 && Math.abs(o.x - x) < Math.abs(o.x - e.x));
+        });
+        if (!ok) break;
+        available = d;
+      }
+      return available;
+    };
+    const processed = new Set<Foe>();
     for (const f of this.foes) {
       if (f.dead || f.d.ai === 'boss') continue;
       const wings = this.wings(f);
@@ -1578,110 +1613,100 @@ export class Play extends Phaser.Scene {
       }
       let h = this.recovery.get(f);
       if (!h) {
-        h = { x: f.x, y: f.y, last: f.x, t: 0, active: 0, dir: -f.dir || 1 };
+        h = { x: f.x, y: f.y, t: 0, active: 0, dir: -f.dir || 1, committed: f.x, movedAt: -1 };
         this.recovery.set(f, h);
       }
-      const eligible = wants && f.d.ai !== 'hop' && f.st === 'walk' && f.stone <= 0 && f.daze <= 0 && !f.air && !f.stoneFall && f.edge <= 0 && f.wait <= 0 && ax < 1300;
-      if (!eligible) {
-        h.x = f.x; h.y = f.y; h.last = f.x; h.t = 0; h.active = 0;
+      const eligible = wants && f.d.ai !== 'hop' && mobile(f) !== false && f.stone <= 0 && f.daze <= 0 && !f.air && !f.stoneFall && f.st === 'walk' && f.edge <= 0 && f.wait <= 0 && ax < 1300;
+      if (!eligible && !(h.active > 0 && (mobile(f) || (wings && f.st === 'walk' && f.stone <= 0)))) {
+        h.x = f.x; h.y = f.y; h.t = 0; h.active = 0;
         continue;
       }
-      h.t += dt;
-      if (Math.hypot(f.x - h.x, f.y - h.y) > 14) {
+      if (eligible) {
+        h.t += real;
+        if (Math.hypot(f.x - h.x, f.y - h.y) > 16) { h.x = f.x; h.y = f.y; h.t = 0; }
+      } else {
         h.x = f.x; h.y = f.y; h.t = 0;
       }
-      const ground = (e: Foe, x: number): boolean => {
-        if (!this.slabs.some((q) => Math.abs(q.y - e.y) < 3 && x >= q.a + 4 && x <= q.b - 4)) return false;
-        if (this.onThorns(x, e.y) && !this.onThorns(e.x, e.y)) return false;
-        return !this.slabs.some((q) => q.solid && x > q.a + 4 && x < q.b - 4 && e.y > q.y + 12 && e.y - e.d.h < q.y + 200);
-      };
-      const neighbors = (e: Foe): Foe[] => this.foes.filter((o) => o !== e && !o.dead && !this.wings(o) && !o.air && !o.stoneFall && Math.abs(o.y - e.y) < 12);
-      const terrain = (dir: number, d: number): boolean => wings
-        ? f.x + dir * d >= 30 && f.x + dir * d <= this.L.length - 30
-        : ground(f, f.x + dir * d);
-      const score = (dir: number): number => {
-        const ns = wings ? [] : neighbors(f);
-        let free = 0;
-        for (let d = 6; d <= 96; d += 6) {
-          if (!terrain(dir, d)) break;
-          if (ns.some((o) => {
-            const before = (o.x - f.x) * dir;
-            return before >= 0 && before - d < 40;
-          })) break;
-          free = d;
-        }
-        return free;
-      };
-      if ((h.t >= 0.8 && h.active <= 0)) {
+      if (eligible && h.t >= 0.65 && h.active <= 0) {
+        let group = crowd(f);
         const preferred = f.pitAway || -f.dir || 1;
-        let dir = score(-preferred) > score(preferred) ? -preferred : preferred;
-        if (f.pitAway !== 0 && score(f.pitAway) >= 18) dir = f.pitAway;
-        h.dir = dir;
-        h.active = 0.65;
-        f.dir = dir;
-        f.unstickDir = dir;
-        f.unstickT = 0.8;
-        f.flank = 0;
-      }
-      if (h.active > 0) {
-        h.active -= dt;
-        const speed = Math.max(75, f.d.speed * 0.85);
-        const already = Math.max(0, (f.x - h.last) * h.dir);
-        const move = Math.max(0, speed * dt - already);
-        const place = (e: Foe, x: number): void => {
-          e.x = x;
-          e.x0 = Math.min(e.x0, x);
-          e.x1 = Math.max(e.x1, x);
-          this.paint(e);
-        };
-        if (move > 0) {
-          if (!terrain(h.dir, move) && terrain(-h.dir, move)) {
-            h.dir = -h.dir;
-            f.dir = h.dir;
-            f.unstickDir = h.dir;
+        let dir = preferred;
+        let leftRoom = room(group, -1), rightRoom = room(group, 1);
+        const score = (d: number): number => d < 0 ? leftRoom : rightRoom;
+        if (score(-preferred) > score(preferred)) dir = -preferred;
+        if (f.pitAway !== 0 && score(f.pitAway) >= 24) dir = f.pitAway;
+        // A very large crowd may fill its platform; let this enemy slip through it as a last resort.
+        const individual = room([f], -1) > 0 || room([f], 1) > 0;
+        if (score(dir) < 20 && individual) {
+          group = [f];
+          dir = room(group, preferred) >= room(group, -preferred) ? preferred : -preferred;
+        }
+        // Preserve an existing recovery direction if part of this crowd is already moving.
+        const existing = group.find((o) => o !== f && (this.recovery.get(o)?.active ?? 0) > 0);
+        if (existing) {
+          const ed = this.recovery.get(existing)!.dir;
+          if (room(group, ed) >= 20) dir = ed;
+        }
+        for (const e of group) {
+          let r = this.recovery.get(e);
+          if (!r) {
+            r = { x: e.x, y: e.y, t: 0, active: 0, dir, committed: e.x, movedAt: -1 };
+            this.recovery.set(e, r);
           }
-          const dir = h.dir;
-          const nx = f.x + dir * move;
-          if (terrain(dir, move)) {
-            const blocker = wings ? undefined : neighbors(f).find((o) => {
-              const before = (o.x - f.x) * dir;
-              const after = (o.x - nx) * dir;
-              return before >= -1 && after < 36 && after < before;
-            });
-            if (!blocker) place(f, nx);
-            else {
-              // A crowded group walks onward together and keeps its spacing.
-              const group: Foe[] = [f];
-              let feasible = true;
-              for (let i = 0; i < group.length; i++) {
-                const cur = group[i];
-                for (const o of neighbors(cur)) {
-                  if (group.includes(o)) continue;
-                  const before = (o.x - cur.x) * dir;
-                  if (before >= -1 && before - move < 40) {
-                    if (o.d.ai === 'boss' || o.stone > 0 || o.st === 'sleep') feasible = false;
-                    group.push(o);
-                  }
-                }
-              }
-              if (feasible && group.every((o) => ground(o, o.x + dir * move))) {
-                for (const o of group) place(o, o.x + dir * move);
-              } else {
-                const other = -dir;
-                const target = f.x + other * move;
-                if (terrain(other, move) && score(other) > 0) {
-                  h.dir = other; f.dir = other; f.unstickDir = other;
-                  place(f, target);
-                } else if (h.t >= 1.0) {
-                  // Completely boxed in: slip past a neighbouring ally without leaving safe ground.
-                  place(f, nx);
-                }
-              }
-            }
-          }
+          r.active = 0.55;
+          r.dir = dir;
+          r.committed = e.x;
+          e.dir = dir;
+          e.unstickDir = dir;
+          e.unstickT = 0.65;
+          e.flank = 0;
         }
       }
-      h.last = f.x;
+    }
+
+    // Apply committed movement now, after all detection, so groups move only once per frame.
+    for (const f of this.foes) {
+      if (f.dead || processed.has(f)) continue;
+      const h = this.recovery.get(f);
+      if (!h || h.active <= 0) continue;
+      const dir = h.dir;
+      const group: Foe[] = [f];
+      for (let i = 0; i < group.length; i++) {
+        const cur = group[i];
+        if (this.wings(f)) break;
+        for (const o of this.foes) {
+          if (group.includes(o) || processed.has(o) || !mobile(o) || Math.abs(o.y - f.y) > 8) continue;
+          const r = this.recovery.get(o);
+          if (r && r.active > 0 && r.dir === dir && Math.abs(r.committed - h.committed) < 2000 && Math.abs(o.x - cur.x) < 100) group.push(o);
+        }
+      }
+      const delta = Math.max(100 * dt, 100 * real * 0.5);
+      const desired = group.map((e) => {
+        const r = this.recovery.get(e)!;
+        const next = r.committed + dir * delta;
+        // Keep any additional progress made by normal walking in the same direction.
+        return (e.x - next) * dir > 0 ? e.x : next;
+      });
+      const free = group.every((e, i) => {
+        const x = desired[i];
+        return this.wings(e) ? x >= 30 && x <= this.L.length - 30 : ground(e, x);
+      });
+      group.forEach((e, i) => {
+        processed.add(e);
+        const r = this.recovery.get(e)!;
+        if (free) {
+          e.x = desired[i];
+          e.x0 = Math.min(e.x0, e.x);
+          e.x1 = Math.max(e.x1, e.x);
+          this.paint(e);
+          r.committed = e.x;
+          e.dir = dir;
+          r.active -= real;
+        } else {
+          r.active = 0;
+          r.committed = e.x;
+        }
+      });
     }
   }
 
