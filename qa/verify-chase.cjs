@@ -380,7 +380,7 @@ const ok = (name, v, extra = '') => { console.log((v ? 'PASS ' : 'FAIL ') + name
 
   ok('no console errors', errs.length === 0, errs.join(' | ').slice(0, 500));
   await b.close();
-  if (srv) process.kill(-srv.pid);
+  if (srv) { try { process.kill(-srv.pid); } catch (e) { } }
   console.log(bad ? bad + ' FAILED' : 'ALL PASSED');
   process.exit(bad ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
