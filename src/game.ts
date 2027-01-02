@@ -1647,6 +1647,56 @@ export class Play extends Phaser.Scene {
           const ed = this.recovery.get(existing)!.dir;
           if (room(group, ed) >= 20) dir = ed;
         }
+        // Confined between hazards, such as thorns and a pit: leap to a safe spot on the same surface.
+        if (!wings && Math.max(room([f], -1), room([f], 1)) < 24) {
+          const candidates: number[] = [];
+          for (let d = 48; d <= 480; d += 16) {
+            const dirs = p.x < f.x ? [-1, 1] : [1, -1];
+            for (const d0 of dirs) candidates.push(f.x + d0 * d);
+          }
+          let escaped = false;
+          for (const target of candidates) {
+            if (!ground(f, target)) continue;
+            const dirTo = Math.sign(target - f.x);
+            let supported = true;
+            for (let x = f.x + dirTo * 12; (target - x) * dirTo > 0; x += dirTo * 12) {
+              if (!this.slabs.some((q) => Math.abs(q.y - f.y) < 3 && x >= q.a && x <= q.b)) { supported = false; break; }
+            }
+            if (!supported) continue;
+            if (this.foes.some((o) => o !== f && !o.dead && !this.wings(o) && Math.abs(o.y - f.y) < 12 && Math.abs(o.x - target) < 40)) continue;
+            const distance = Math.abs(target - f.x);
+            const duration = Math.max(0.64, distance / 400);
+            if (duration > 0.9) continue;
+            const initialVy = -2000 * duration / 2;
+            const vx = (target - f.x) / duration;
+            let x = f.x, y = f.y, vy = initialVy;
+            let landed: Slab | null = null;
+            let blocked = false;
+            for (let i = 0; i < 120; i++) {
+              const step = 1 / 60;
+              const oldY = y;
+              vy += 2000 * step;
+              x += vx * step;
+              y += vy * step;
+              if (this.slabs.some((q) => q.solid && x > q.a + 4 && x < q.b - 4 && q.y < f.y - 12 && y > q.y + 12)) { blocked = true; break; }
+              if (vy >= 0) {
+                for (const q of this.slabs) if (x + 10 > q.a && x - 10 < q.b && oldY <= q.y + 6 && y >= q.y && (!landed || q.y < landed.y)) landed = q;
+                if (landed) break;
+              }
+            }
+            if (blocked || !landed || Math.abs(landed.y - f.y) > 3 || this.onThorns(x, landed.y) || Math.abs(x - f.x) < 40) continue;
+            this.launch(f, vx, initialVy);
+            f.dir = dirTo;
+            f.pitAway = 0;
+            f.unstickT = 0;
+            f.flank = 0;
+            f.edgeCd = 0.8;
+            h.active = 0;
+            escaped = true;
+            break;
+          }
+          if (escaped) continue;
+        }
         for (const e of group) {
           let r = this.recovery.get(e);
           if (!r) {
