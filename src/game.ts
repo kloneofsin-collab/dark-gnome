@@ -812,8 +812,9 @@ export class Play extends Phaser.Scene {
       G.run.time += dt;
       if (this.over !== 'dead') this.stepPlayer(dt);
       for (const f of this.foes) if (!f.dead) this.stepFoe(f, dt);
-      this.capAttackers();
       this.settleFoes(dt);
+      this.recoverStuck(dt);
+      this.capAttackers();
       this.foes = this.foes.filter((f) => !f.dead);
       this.stepOrbs(dt);
       this.stepCurses(dt);
@@ -1541,6 +1542,146 @@ export class Play extends Phaser.Scene {
       o.st = 'walk';
       o.cd = Math.max(o.cd, 0.5);
       over--;
+    }
+    // Active attacks can come into range together; cancel any excess ones.
+    for (const o of busy.slice().reverse()) {
+      if (over <= 0) break;
+      if (o.st !== 'wind' && o.st !== 'hit') continue;
+      if (!this.wings(o) && !o.air && (Math.abs(o.y - o.home) > 2 || !this.slabs.some((q) => o.x >= q.a - 3 && o.x <= q.b + 3 && Math.abs(q.y - o.y) < 4))) {
+        this.launch(o, o.vx, o.vy);
+      } else {
+        o.vx = 0;
+        o.vy = 0;
+      }
+      o.st = 'walk';
+      o.hitDone = true;
+      o.cd = Math.max(o.cd, 0.8);
+      over--;
+    }
+  }
+
+  private recovery = new WeakMap<Foe, { x: number; y: number; last: number; t: number; active: number; dir: number }>();
+
+  /** Check final positions after separation and rescue enemies blocked by neighbours or terrain. */
+  private recoverStuck(dt: number): void {
+    const p = this.p;
+    for (const f of this.foes) {
+      if (f.dead || f.d.ai === 'boss') continue;
+      const wings = this.wings(f);
+      const ranged = f.d.ai === 'lob' || f.d.ai === 'aim' || f.d.ai === 'fan';
+      const ax = Math.abs(p.x - f.x);
+      let wants = true;
+      if (f.seen && f.lost < 3.2) {
+        if (wings) wants = ax > (f.d.ai === 'fly' ? 190 : 300);
+        else if (ranged) wants = ax < 210 || ax > f.d.range * 0.78 || Math.abs(p.y - f.y) > 36;
+        else wants = ax > f.d.range * 0.62 || Math.abs(p.y - f.y) > 36;
+      }
+      let h = this.recovery.get(f);
+      if (!h) {
+        h = { x: f.x, y: f.y, last: f.x, t: 0, active: 0, dir: -f.dir || 1 };
+        this.recovery.set(f, h);
+      }
+      const eligible = wants && f.d.ai !== 'hop' && f.st === 'walk' && f.stone <= 0 && f.daze <= 0 && !f.air && !f.stoneFall && f.edge <= 0 && f.wait <= 0 && ax < 1300;
+      if (!eligible) {
+        h.x = f.x; h.y = f.y; h.last = f.x; h.t = 0; h.active = 0;
+        continue;
+      }
+      h.t += dt;
+      if (Math.hypot(f.x - h.x, f.y - h.y) > 14) {
+        h.x = f.x; h.y = f.y; h.t = 0;
+      }
+      const ground = (e: Foe, x: number): boolean => {
+        if (!this.slabs.some((q) => Math.abs(q.y - e.y) < 3 && x >= q.a + 4 && x <= q.b - 4)) return false;
+        if (this.onThorns(x, e.y) && !this.onThorns(e.x, e.y)) return false;
+        return !this.slabs.some((q) => q.solid && x > q.a + 4 && x < q.b - 4 && e.y > q.y + 12 && e.y - e.d.h < q.y + 200);
+      };
+      const neighbors = (e: Foe): Foe[] => this.foes.filter((o) => o !== e && !o.dead && !this.wings(o) && !o.air && !o.stoneFall && Math.abs(o.y - e.y) < 12);
+      const terrain = (dir: number, d: number): boolean => wings
+        ? f.x + dir * d >= 30 && f.x + dir * d <= this.L.length - 30
+        : ground(f, f.x + dir * d);
+      const score = (dir: number): number => {
+        const ns = wings ? [] : neighbors(f);
+        let free = 0;
+        for (let d = 6; d <= 96; d += 6) {
+          if (!terrain(dir, d)) break;
+          if (ns.some((o) => {
+            const before = (o.x - f.x) * dir;
+            return before >= 0 && before - d < 40;
+          })) break;
+          free = d;
+        }
+        return free;
+      };
+      if ((h.t >= 0.8 && h.active <= 0)) {
+        const preferred = f.pitAway || -f.dir || 1;
+        let dir = score(-preferred) > score(preferred) ? -preferred : preferred;
+        if (f.pitAway !== 0 && score(f.pitAway) >= 18) dir = f.pitAway;
+        h.dir = dir;
+        h.active = 0.65;
+        f.dir = dir;
+        f.unstickDir = dir;
+        f.unstickT = 0.8;
+        f.flank = 0;
+      }
+      if (h.active > 0) {
+        h.active -= dt;
+        const speed = Math.max(75, f.d.speed * 0.85);
+        const already = Math.max(0, (f.x - h.last) * h.dir);
+        const move = Math.max(0, speed * dt - already);
+        const place = (e: Foe, x: number): void => {
+          e.x = x;
+          e.x0 = Math.min(e.x0, x);
+          e.x1 = Math.max(e.x1, x);
+          this.paint(e);
+        };
+        if (move > 0) {
+          if (!terrain(h.dir, move) && terrain(-h.dir, move)) {
+            h.dir = -h.dir;
+            f.dir = h.dir;
+            f.unstickDir = h.dir;
+          }
+          const dir = h.dir;
+          const nx = f.x + dir * move;
+          if (terrain(dir, move)) {
+            const blocker = wings ? undefined : neighbors(f).find((o) => {
+              const before = (o.x - f.x) * dir;
+              const after = (o.x - nx) * dir;
+              return before >= -1 && after < 36 && after < before;
+            });
+            if (!blocker) place(f, nx);
+            else {
+              // A crowded group walks onward together and keeps its spacing.
+              const group: Foe[] = [f];
+              let feasible = true;
+              for (let i = 0; i < group.length; i++) {
+                const cur = group[i];
+                for (const o of neighbors(cur)) {
+                  if (group.includes(o)) continue;
+                  const before = (o.x - cur.x) * dir;
+                  if (before >= -1 && before - move < 40) {
+                    if (o.d.ai === 'boss' || o.stone > 0 || o.st === 'sleep') feasible = false;
+                    group.push(o);
+                  }
+                }
+              }
+              if (feasible && group.every((o) => ground(o, o.x + dir * move))) {
+                for (const o of group) place(o, o.x + dir * move);
+              } else {
+                const other = -dir;
+                const target = f.x + other * move;
+                if (terrain(other, move) && score(other) > 0) {
+                  h.dir = other; f.dir = other; f.unstickDir = other;
+                  place(f, target);
+                } else if (h.t >= 1.0) {
+                  // Completely boxed in: slip past a neighbouring ally without leaving safe ground.
+                  place(f, nx);
+                }
+              }
+            }
+          }
+        }
+      }
+      h.last = f.x;
     }
   }
 
